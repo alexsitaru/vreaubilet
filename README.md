@@ -23,4 +23,6 @@ Parte din aplicatii-utile.ro · ASE FOOTBALL MANAGEMENT SRL
 - Domeniu: vreaubilet.aplicatii-utile.ro
 
 ## Administrare (din Supabase → Table Editor)
+- Activare club (după contract): tabelul `vb_clubs`, coloana `status` → `activ`. Biletele demo ale clubului se șterg singure, iar numerotarea reală pornește de la 1. Dezactivare (ex. neplată): `status` → `demo`.
+- Orice club nou pornește în `demo`: bilete de test „DEMO – NEVALABIL”, fără numerotare fiscală, maximum 30 pe eveniment.
 - Deblocare capacitate: tabelul `vb_venues`, coloana `locked` → false, schimbi `capacity`, apoi `locked` → true.
