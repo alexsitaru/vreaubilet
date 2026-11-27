@@ -111,6 +111,8 @@ body.pub .prev{display:flex}
 .modal .box{width:100%;max-width:600px;max-height:92vh;overflow:auto}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#12201a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;display:none;z-index:10;max-width:90vw}
 #print{display:none}
+.inst{background:var(--gold);color:#1b1b1b;border:0;border-radius:99px;padding:8px 14px;font:600 14px Inter,sans-serif;min-height:40px;cursor:pointer}
+.steps{margin:8px 0 0;padding-left:20px}.steps li{margin:6px 0}
 .cam{position:relative;border-radius:14px;overflow:hidden;background:#000;margin-top:12px;aspect-ratio:4/3}
 .cam video{width:100%;height:100%;object-fit:cover;display:block}
 .camFrame{position:absolute;inset:18% 22%;border:3px solid var(--gold);border-radius:12px;box-shadow:0 0 0 999px rgba(0,0,0,.25)}
@@ -140,7 +142,7 @@ body.pub .prev{display:flex}
 </head>
 <body>
 <header>
-  <div class="top"><h1>Vreau<b>Bilet</b></h1><small>aplicatii-utile.ro</small></div>
+  <div class="top"><h1>Vreau<b>Bilet</b></h1><button class="inst" id="instBtn" style="display:none">⬇ Instalează aplicația</button></div>
   <nav id="nav" style="display:none">
     <button data-v="evenimente" class="on">Casa de bilete</button>
     <button data-v="poarta">Poartă</button>
@@ -325,14 +327,14 @@ V.poarta=()=>{
   return offBar()+`<div class="card"><h2>Poartă</h2>
    <label for="gEv">Evenimentul</label><select id="gEv">${opts}</select>
    <div class="cam" id="camBox" style="display:none"><video id="camV" playsinline muted></video><div class="camFrame"></div></div>
+   <div class="gate" id="gate" style="margin-bottom:4px"></div>
    <button class="btn gold wide" id="camBtn">📷 Pornește camera</button>
-   <p class="note" id="camNote">Ține codul QR în fața camerei: se verifică singur, unul după altul.</p>
+   <p class="note" id="camNote">Ține codul QR în pătratul galben. Camera se închide singură după citire și îți arată rezultatul.</p>
    <details style="margin-top:8px"><summary class="mut">Camera nu merge? Fă o poză la cod</summary>
    <input id="gFile" type="file" accept="image/*" capture="environment" style="margin-top:8px"></details>
    <label for="gCode" style="margin-top:14px">sau tastează codul de 6 cifre</label>
    <input id="gCode" class="big" inputmode="numeric" maxlength="6" placeholder="••••••">
-   <button class="btn wide" id="gCheck">Verifică</button>
-   <div class="gate" id="gate"></div></div>`;
+   <button class="btn wide" id="gCheck">Verifică</button></div>`;
 };
 
 V.raport=()=>{
@@ -409,7 +411,10 @@ async function scanFrame(){
     else if(window.jsQR){const w=640,h=Math.round(640*v.videoHeight/v.videoWidth)||480;cam.cv.width=w;cam.cv.height=h;
       const cx=cam.cv.getContext('2d',{willReadFrequently:true});cx.drawImage(v,0,0,w,h);const d=cx.getImageData(0,0,w,h);const r=jsQR(d.data,w,h,{inversionAttempts:'dontInvert'});if(r)txt=r.data}
     const now=Date.now();
-    if(txt&&!(txt===cam.last&&now-cam.lastAt<4000)){cam.last=txt;cam.lastAt=now;await check($('gEv').value,null,txt)}
+    if(txt&&!(txt===cam.last&&now-cam.lastAt<4000)){cam.last=txt;cam.lastAt=now;
+      stopCam();const btn=$('camBtn');if(btn)btn.textContent='📷 Scanează următorul';
+      await check($('gEv').value,null,txt);
+      const g=$('gate');if(g)g.scrollIntoView({behavior:'smooth',block:'start'})}
   }catch(e){}finally{cam.busy=false}
 }
 
@@ -565,6 +570,23 @@ function validCats(cats,ev){
   return '';
 }
 
+/* ---------- instalare ca aplicație ---------- */
+let instPrompt=null;
+const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function showInst(){const b=$('instBtn');if(b)b.style.display=isStandalone()?'none':''}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();instPrompt=e;showInst()});
+window.addEventListener('appinstalled',()=>{instPrompt=null;const b=$('instBtn');if(b)b.style.display='none';toast('Aplicația e instalată. O găsești pe ecranul telefonului.',4000)});
+async function doInstall(){
+  if(instPrompt){instPrompt.prompt();try{await instPrompt.userChoice}catch(e){}instPrompt=null;return}
+  modal(`<div class="card"><h2>Instalează VreauBilet</h2>
+   <p class="mut">Aplicația se deschide apoi direct de pe ecranul telefonului sau al tabletei, pe tot ecranul, fără bara browserului.</p>
+   ${isIOS()?`<b>iPhone / iPad (Safari):</b><ol class="steps"><li>Apasă butonul <b>Partajează</b> (pătratul cu săgeata în sus).</li><li>Alege <b>Adaugă pe ecranul principal</b>.</li><li>Apasă <b>Adaugă</b>.</li></ol>`
+   :`<b>Android (Chrome):</b><ol class="steps"><li>Apasă meniul <b>⋮</b> din dreapta sus.</li><li>Alege <b>Instalează aplicația</b> (sau <b>Adaugă pe ecranul de pornire</b>).</li><li>Confirmă cu <b>Instalează</b>.</li></ol>`}
+   <button class="btn alt" data-close>Am înțeles</button></div>`);
+}
+showInst();
+
 /* ---------- autentificare ---------- */
 async function doAuth(btn){
   const em=$('aEmail').value.trim(),pw=$('aPass').value;
@@ -649,7 +671,8 @@ document.addEventListener('click',async e=>{
         const over=Math.max(0,had+q-free)-Math.max(0,had-free);
         if(over)toast(`${over} invitații peste limită (se taxează)`,4500);
       });break;}
-    case 'camBtn':if(cam.stream)stopCam();else startCam();break;
+    case 'instBtn':doInstall();break;
+    case 'camBtn':if(cam.stream)stopCam();else{const g=$('gate');if(g){g.className='gate';g.innerHTML=''}startCam()}break;
     case 'gCheck':check($('gEv').value,$('gCode').value.trim());break;
     case 'cSave':{
       const name=$('cName').value.trim()||D.club.name,cui=$('cCui').value.trim();
