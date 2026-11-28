@@ -164,6 +164,7 @@ body.pub .prev{display:flex}
     <button data-v="poarta">Poartă</button>
     <button data-v="raport">Raport lunar</button>
     <button data-v="club">Club și stadion</button>
+    <button data-v="admin" id="navAdmin" style="display:none">Admin</button>
   </nav>
 </header>
 <main id="main"></main>
@@ -192,7 +193,7 @@ const pad=(n,l)=>String(n).padStart(l,'0');
 
 /* ---------- reguli de business ---------- */
 function freeInvites(cap){const a=Math.min(cap,1000)*0.10,b=Math.max(0,Math.min(cap,5000)-1000)*0.03,c=Math.max(0,cap-5000)*0.02;return Math.floor(a+b+c)}
-function feeFor(n){return Math.min(n,500)*1+Math.max(0,n-500)*0.75}
+function feeFor(n){return Math.min(n,500)*1+Math.max(0,n-500)*0.5}
 function nextSat(){const t=new Date();t.setDate(t.getDate()+((6-t.getDay()+7)%7||7));return t.toISOString().slice(0,10)}
 
 /* ---------- stare ---------- */
@@ -202,7 +203,8 @@ let view='loading',openEv=null,authMsg='',authMode='login';
 
 const norm=r=>({id:r.id,code:r.access_code,serie:r.serie,nr:r.nr,gen:r.gen,cat:r.cat_id,catName:r.cat_name,price:+r.price,fee:+r.fee,kind:r.kind,buyer:r.buyer||'',email:r.email||'',at:r.created_at,used:r.used_at,demo:!!r.demo});
 const genNo=t=>t.demo?'Bilet de test – nu intră în numerotare':`Nr. general ${pad(t.gen,7)}`;
-const isDemo=()=>!D||D.club.status!=='activ';
+const isDemo=()=>!D||D.club.status==='demo';
+const isBlocked=()=>!!D&&D.club.status==='blocat';
 const DEMO_MAX=30;
 const serial=t=>`Seria ${t.serie} nr. ${pad(t.nr,6)}`;
 const catOf=(ev,id)=>ev.cats.find(c=>c.id===id);
@@ -255,6 +257,7 @@ async function loadAll(){
   D={club:c.data,
      stadium:v.data?{id:v.data.id,name:v.data.name,cap:v.data.capacity,locked:v.data.locked,sectors:v.data.sectors||[]}:{id:null,name:'',cap:0,locked:false,sectors:[]},
      events:evs.map(e=>({id:e.id,name:e.name,date:e.ev_date,time:e.ev_time||'',code:e.code,next:e.nr_next,cats:e.cats||[],approved:e.approved_seats||null,viza:e.viza||'',closed:e.closed_at||null,tickets:byEv[e.id]||[]}))};
+  try{const a=await sb.rpc('vb_is_admin');D.admin=!a.error&&a.data===true}catch(e){D.admin=false}
   if(view==='loading'||view==='login'||view==='setup')view='evenimente';
   render();
 }
@@ -270,6 +273,7 @@ const V={};
 const offBar=()=>navigator.onLine===false?`<div class="offbar off"><span><b>Fără internet.</b> În această versiune, emiterea biletelor și poarta au nevoie de internet. Modul fără internet vine în etapa următoare.</span></div>`:'';
 
 const demoBar=()=>isDemo()?`<div class="offbar off"><span><b>Cont Demo.</b> Poți încerca tot, dar biletele sunt de test („DEMO – NEVALABIL”), fără numerotare fiscală, maximum ${DEMO_MAX} pe eveniment. Pentru bilete reale, cere activarea contului de la VreauBilet: <a href="https://aplicatii-utile.ro" target="_blank" rel="noopener">aplicatii-utile.ro</a>.</span></div>`:'';
+const blockBar=()=>isBlocked()?`<div class="offbar off"><span><b>Cont blocat</b> (factură neplătită). Nu poți crea evenimente noi; evenimentele existente, vânzarea la ele și poarta merg în continuare. Pentru deblocare: <a href="https://aplicatii-utile.ro" target="_blank" rel="noopener">aplicatii-utile.ro</a>.</span></div>`:'';
 V.loading=()=>`<div class="card"><p class="mut">Se încarcă…</p></div>`;
 
 V.login=()=>`<div class="card" style="max-width:460px;margin:20px auto">
@@ -312,7 +316,7 @@ V.evenimente=()=>{
       <div class="meter" style="width:220px;max-width:100%"><i style="width:${Math.min(100,n/total*100)}%"></i></div>
       <div class="mut">${n} din ${total} bilete · ${invites(ev).length} invitații</div></div>
       <button class="btn sm" data-open="${esc(ev.id)}">Deschide</button></div>`}).join('')||'<p class="mut">Niciun eveniment încă. Apasă „Eveniment nou”.</p>';
-  return offBar()+demoBar()+`<div class="card"><h2>Evenimente</h2>${list}<button class="btn gold" id="newEv">+ Eveniment nou</button></div>
+  return offBar()+demoBar()+blockBar()+`<div class="card"><h2>Evenimente</h2>${list}${isBlocked()?'':'<button class="btn gold" id="newEv">+ Eveniment nou</button>'}</div>
    <div class="card"><h2>Vânzare online</h2>
    <p class="mut">Pagina clubului pentru Facebook (<b>vreaubilet.aplicatii-utile.ro/${esc(D.club.slug||'')}</b>) pornește după configurarea plăților cu cardul, în etapa următoare.</p></div>`;
 };
@@ -385,7 +389,7 @@ V.raport=()=>{
   let n=0,cash=0,onl=0,over=0;const per=[];
   for(const ev of D.events){
     const s=sold(ev).filter(t=>String(t.at).slice(0,7)===ym);
-    const extra=Math.max(0,invites(ev).length-freeInv(ev));
+    const fi=freeInv(ev),extra=invites(ev).slice().sort((a,b)=>a.gen-b.gen).filter((t,i)=>i>=fi&&String(t.at).slice(0,7)===ym).length;
     const c=s.filter(t=>t.kind==='casa').length;
     const gr=invites(ev).filter(t=>String(t.at).slice(0,7)===ym).length;
     if(!s.length&&!gr)continue;
@@ -395,9 +399,9 @@ V.raport=()=>{
   return `<div class="card"><h2>Taxă de emitere · ${now.toLocaleDateString('ro-RO',{month:'long',year:'numeric'})}</h2>
    <div class="stats"><div class="stat"><b>${n}</b><span>bilete taxabile luna asta</span></div>
    <div class="stat"><b>${lei(feeFor(n))}</b><span>total taxă</span></div>
-   <div class="stat"><b>${n>500?'0,75 lei':'1 leu'}</b><span>taxa pe bilet acum</span></div></div>
+   <div class="stat"><b>${n>=500?'0,50 lei':'1 leu'}</b><span>taxa pe bilet acum</span></div></div>
    <div class="scroll"><table><thead><tr><th>Eveniment</th><th class="n">Casă</th><th class="n">Online</th><th class="n">Gratuite</th><th class="n">Peste limită</th></tr></thead><tbody>${per.join('')||'<tr><td colspan="5" class="mut">Niciun bilet luna aceasta.</td></tr>'}</tbody></table></div>
-   <p class="note">Primele 500 de bilete din lună × 1 leu, restul × 0,75 lei. Pe factura lunară: biletele de la casă (${cash}) și invitațiile peste limită (${over}).</p></div>
+   <p class="note">Primele 500 de bilete din lună × 1 leu, restul × 0,50 lei. Pe factura lunară: biletele de la casă (${cash}) și invitațiile peste limită (${over}).</p></div>
   ${decontCard()}`;
 };
 const GUIDE=[
@@ -474,6 +478,32 @@ V.club=()=>{
   <div class="card"><h2>Cont</h2><p class="mut">${esc(user&&user.email)}</p><button class="btn alt" id="logout">Ieși din cont</button></div>`;
 };
 
+/* ---------- admin: situația lunară a tuturor cluburilor ---------- */
+let adm={month:null,rows:null,err:''};
+const stLbl={demo:'Demo',activ:'Activ',blocat:'Blocat'};
+V.admin=()=>{
+  if(!D.admin)return `<div class="card"><p class="mut">Doar pentru administratori.</p></div>`;
+  const months=[];const d=new Date();for(let i=0;i<12;i++){const x=new Date(d.getFullYear(),d.getMonth()-i,15);months.push(x.toISOString().slice(0,7))}
+  if(!adm.month)adm.month=months[0];
+  if(!adm.rows&&!adm.err){loadAdm();return `<div class="card"><h2>Admin</h2><p class="mut">Se încarcă…</p></div>`}
+  const ml=m=>new Date(m+'-15').toLocaleDateString('ro-RO',{month:'long',year:'numeric'});
+  const r=adm.rows||[],tot=r.reduce((a,x)=>a+(+x.taxa),0),tb=r.reduce((a,x)=>a+x.taxabile,0),active=r.filter(x=>x.taxabile>0);
+  return `<div class="card"><h2>Situația lunară · toate cluburile</h2>
+   <label for="admM">Luna</label><select id="admM">${months.map(m=>`<option value="${m}"${m===adm.month?' selected':''}>${ml(m)}</option>`).join('')}</select>
+   ${adm.err?`<p class="note" style="color:var(--bad)">${esc(adm.err)}</p>`:''}
+   <div class="stats"><div class="stat"><b>${active.length}</b><span>cluburi de facturat</span></div><div class="stat"><b>${tb}</b><span>bilete taxabile</span></div><div class="stat"><b>${lei(tot)}</b><span>total taxă de emitere</span></div></div>
+   <div class="scroll"><table><thead><tr><th>Club</th><th class="n">Casă</th><th class="n">Online</th><th class="n">Gratuite</th><th class="n">Peste limită</th><th class="n">Taxabile</th><th class="n">Taxă</th><th>Status</th></tr></thead><tbody>
+   ${r.map(x=>`<tr><td><b>${esc(x.club)}</b><div class="mut">CUI ${esc(x.cui)} · ${esc(x.email||'')}</div></td><td class="n">${x.casa}</td><td class="n">${x.online}</td><td class="n">${x.gratuite}</td><td class="n">${x.peste_limita}</td><td class="n"><b>${x.taxabile}</b></td><td class="n"><b>${lei(x.taxa)}</b></td>
+     <td><span class="pill">${stLbl[x.status]||esc(x.status)}</span><div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">${['activ','demo','blocat'].filter(s=>s!==x.status).map(s=>`<button class="btn sm alt" style="margin:0" data-st="${s}" data-club="${esc(x.club_id)}">${s==='activ'?'Activează':s==='demo'?'Pe demo':'Blochează'}</button>`).join('')}</div></td></tr>`).join('')||'<tr><td colspan="8" class="mut">Niciun club.</td></tr>'}
+   </tbody></table></div>
+   <p class="note">Taxa: primele 500 de bilete din lună × 1 leu, restul × 0,50 lei, pe fiecare club. Taxabile = vândute la casă + online + invitații peste limita gratuită, emise în luna aleasă. Factura se emite din Oblio. <b>Blochează</b>: clubul nu mai poate crea evenimente noi, dar evenimentele existente și poarta merg. <b>Pe demo</b>: biletele noi devin de test (nu folosi în timpul sezonului).</p></div>`;
+};
+async function loadAdm(){
+  try{const r=await sb.rpc('vb_admin_month',{p_month:adm.month});if(r.error)throw r.error;adm.rows=r.data||[];adm.err=''}
+  catch(e){adm.rows=[];adm.err=errRo(e)}
+  if(view==='admin')render();
+}
+
 /* ---------- camera la poartă ---------- */
 let cam={stream:null,timer:null,busy:false,last:'',lastAt:0,det:null,cv:null};
 function stopCam(){
@@ -514,6 +544,7 @@ function render(){
   if(view!=='poarta')stopCam();
   const inApp=!!D&&!['login','setup','loading'].includes(view);
   $('nav').style.display=inApp?'':'none';
+  $('navAdmin').style.display=D&&D.admin?'':'none';
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   $('main').innerHTML=V[view]();
 }
@@ -809,7 +840,10 @@ async function doAuth(btn){
 document.addEventListener('submit',e=>{if(e.target.id==='authForm'){e.preventDefault();doAuth($('aGo'))}});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b||(b.type==='submit'&&b.form))return;
-  if(b.dataset.v){view=b.dataset.v;if(view!=='evenimente')openEv=openEv;render();return}
+  if(b.dataset.st){const st=b.dataset.st,cl=b.dataset.club,row=(adm.rows||[]).find(x=>x.club_id===cl);
+    if(st!=='activ'&&!confirm(`${st==='blocat'?'Blochezi':'Treci pe demo'} clubul „${row?row.club:''}”?`))return;
+    await busy(b,async()=>{const r=await sb.rpc('vb_admin_set_status',{p_club:cl,p_status:st});if(r.error)throw r.error;if(row)row.status=st;if(D.club.id===cl)D.club.status=st;render();toast('Status: '+stLbl[st])});return}
+  if(b.dataset.v){if(b.dataset.v==='admin'){adm.rows=null;adm.err=''}view=b.dataset.v;if(view!=='evenimente')openEv=openEv;render();return}
   if(b.dataset.open){openEv=b.dataset.open;render();return}
   if(b.dataset.desf){desf(D.events.find(x=>x.id===b.dataset.desf));return}
   if(b.dataset.csv){csv(D.events.find(x=>x.id===b.dataset.csv));return}
@@ -902,6 +936,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('change',async e=>{
   if(e.target.id==='decM'){decM=e.target.value;render();return}
+  if(e.target.id==='admM'){adm.month=e.target.value;adm.rows=null;adm.err='';render();return}
   if(e.target.id==='gFile'&&e.target.files[0]){
     const txt=await decodeFile(e.target.files[0]).catch(()=>null);e.target.value='';
     if(!txt){const g=$('gate');g.className='gate show bad';g.innerHTML='<h2>NU SE CITEȘTE</h2><p>Mai fă o poză, mai aproape, sau tastează codul.</p>';return}
