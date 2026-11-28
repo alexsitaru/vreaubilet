@@ -288,7 +288,7 @@ const readSecs=box=>[...box.querySelectorAll('.ln:not(.hd)')].map(r=>{const [a,q
 const V={};
 const offBar=()=>navigator.onLine===false?`<div class="offbar off"><span><b>Fără internet.</b> În această versiune, emiterea biletelor și poarta au nevoie de internet. Modul fără internet vine în etapa următoare.</span></div>`:'';
 
-const demoBar=()=>isDemo()?`<div class="offbar off"><span><b>Cont Demo.</b> Poți încerca tot, dar biletele sunt de test („DEMO – NEVALABIL”), fără numerotare fiscală, maximum ${DEMO_MAX} pe eveniment. Pentru bilete reale, cere activarea contului de la VreauBilet: <a href="https://aplicatii-utile.ro" target="_blank" rel="noopener">aplicatii-utile.ro</a>.</span></div>`:'';
+const demoBar=()=>isDemo()?`<div class="offbar off"><span><b>Cont Demo.</b> Poți încerca tot, dar biletele sunt de test („DEMO – NEVALABIL”), fără numerotare fiscală, maximum ${DEMO_MAX} pe eveniment. Pentru bilete reale, cere activarea contului de la VreauBilet: <a href="https://aplicatii-utile.ro" target="_blank" rel="noopener">aplicatii-utile.ro</a>.<br><a class="btn alt" href="/VreauBilet-prezentare.pdf" download="VreauBilet-prezentare.pdf" style="text-decoration:none;display:inline-block;margin-top:8px">📄 Descarcă prezentarea (PDF)</a></span></div>`:'';
 const blockBar=()=>isBlocked()?`<div class="offbar off"><span><b>Cont blocat</b> (factură neplătită). Nu poți crea evenimente noi; evenimentele existente, vânzarea la ele și poarta merg în continuare. Pentru deblocare: <a href="https://aplicatii-utile.ro" target="_blank" rel="noopener">aplicatii-utile.ro</a>.</span></div>`:'';
 V.loading=()=>`<div class="card"><p class="mut">Se încarcă…</p></div>`;
 
@@ -302,7 +302,8 @@ V.login=()=>`<div class="card" style="max-width:460px;margin:20px auto">
    <button class="btn gold wide" id="aGo" type="submit">${authMode==='login'?'Intră în cont':'Fă-mi cont'}</button>
   </form>
   <button class="btn alt wide" id="aSwitch">${authMode==='login'?'N-am cont: fă-mi cont nou':'Am deja cont: intră'}</button>
-  <p class="note">Ai uitat parola? Scrie-ne și o resetăm noi.</p></div>`;
+  <p class="note">Ai uitat parola? Scrie-ne și o resetăm noi.</p>
+  <a class="btn alt wide" href="/VreauBilet-prezentare.pdf" download="VreauBilet-prezentare.pdf" style="text-decoration:none;display:block;text-align:center;box-sizing:border-box">📄 Descarcă prezentarea (PDF)</a></div>`;
 
 V.setup=()=>{
   const em=(user&&user.email)||'';
@@ -441,6 +442,7 @@ function guideCard(){
    <li><b>După:</b> apeși <b>Închide vânzarea</b>, tipărești <b>procesul-verbal</b> și <b>raportul de vânzări</b>, le semnezi.</li>
    <li><b>Până pe 10 luna următoare:</b> decontul primăriei, cu cifrele din „Raport lunar”, plus procesele-verbale; plătești impozitul.</li></ol>
    <button class="btn alt" data-doc="nota">Notă de informare pentru primărie</button>
+   <a class="btn alt" href="/VreauBilet-prezentare.pdf" download="VreauBilet-prezentare.pdf" style="text-decoration:none;display:inline-block;margin-top:8px">📄 Descarcă prezentarea (PDF)</a>
    ${GUIDE.map(([h,l])=>`<h3>${h}</h3><div class="links">${l.map(([u,t,d])=>`<a href="${u}" target="_blank" rel="noopener">${esc(t)} ↗<span>${esc(d)}</span></a>`).join('')}</div>`).join('')}
    <p class="note">Formularele diferă de la o primărie la alta. Întreabă la ghișeu de „cererea de vizare pentru bilete emise electronic” și de procesul-verbal de anulare; dacă au formularele lor, copiezi cifrele din documentele de aici.</p></div>`;
 }
