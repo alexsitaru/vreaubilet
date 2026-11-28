@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://vreaubilet.aplicatii-utile.ro/sitemap.xml
