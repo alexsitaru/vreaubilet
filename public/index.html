@@ -138,7 +138,22 @@ body.pub .prev{display:flex}
  .pt .c{font:700 20pt "Courier New",monospace;letter-spacing:3px;text-align:center}
  .pt .sr{font:700 11pt Arial,sans-serif;text-align:center}
  .pt .s{font-size:8pt;text-align:center}
+ #print.a4{page:a4}
+ #print.a4 .doc{box-shadow:none;margin:0;padding:0;width:auto}
+ #print.a4 .doc+.doc{break-before:page}
 }
+@page a4{size:A4;margin:16mm 15mm}
+.doc{background:#fff;color:#000;font:11pt/1.45 Arial,sans-serif;padding:22px;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.25);max-width:760px;margin:0 auto}
+.doc h1{font:700 14pt Arial,sans-serif;text-align:center;margin:10px 0 14px;text-transform:uppercase;color:#000}
+.doc h2{font:700 11.5pt Arial,sans-serif;margin:14px 0 6px;color:#000}
+.doc p{margin:6px 0}.doc .hd{font-size:10pt}
+.doc table{width:100%;border-collapse:collapse;margin:6px 0;font-size:10pt}
+.doc th,.doc td{border:1px solid #000;padding:3px 6px;text-align:left;color:#000}
+.doc td.n,.doc th.n{text-align:right}
+.doc .sig{display:flex;justify-content:space-between;gap:20px;margin-top:26px}.doc .sig div{flex:1}
+.doc .box{border:1px dashed #000;padding:8px;margin-top:16px;font-size:10pt}
+.doc .sm{font-size:9pt}
+.links a{display:block;padding:8px 0;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none}.links a span{display:block;font-size:13px;color:var(--mut)}
 </style>
 </head>
 <body>
@@ -196,6 +211,13 @@ const demoT=ev=>ev.tickets.filter(t=>t.demo);
 const invites=ev=>ev.tickets.filter(t=>!t.demo&&t.kind==='invitatie');
 const issuedIn=(ev,c)=>ev.tickets.filter(t=>t.cat===c.id).length;
 const qrText=(ev,t)=>`VB:${ev.id}:${t.code}`;
+const realT=ev=>ev.tickets.filter(t=>!t.demo);
+const appr=ev=>ev.approved||D.stadium.cap;                 // plaja declarată: 000001 – locuri aprobate
+const suggestAppr=()=>Math.floor(D.stadium.cap*0.9);
+const freeInv=ev=>freeInvites(appr(ev));                    // invitații gratuite din locurile aprobate
+const lastNr=ev=>realT(ev).reduce((m,t)=>Math.max(m,t.nr),0);
+const fmtDT=s=>s?new Date(s).toLocaleString('ro-RO',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+const dots='……………………';
 const fmtDate=s=>{if(!s)return '';try{return new Date(s+'T12:00').toLocaleDateString('ro-RO',{weekday:'long',day:'numeric',month:'long'})}catch(e){return s}};
 const tName=t=>t.kind==='invitatie'?'Invitație':t.catName;
 const kindLbl={casa:'Casă',online:'Online',invitatie:'Invitație',anulat:'Anulat'};
@@ -232,7 +254,7 @@ async function loadAll(){
   const byEv={};for(const t of tks)(byEv[t.event_id]=byEv[t.event_id]||[]).push(norm(t));
   D={club:c.data,
      stadium:v.data?{id:v.data.id,name:v.data.name,cap:v.data.capacity,locked:v.data.locked,sectors:v.data.sectors||[]}:{id:null,name:'',cap:0,locked:false,sectors:[]},
-     events:evs.map(e=>({id:e.id,name:e.name,date:e.ev_date,time:e.ev_time||'',code:e.code,next:e.nr_next,cats:e.cats||[],tickets:byEv[e.id]||[]}))};
+     events:evs.map(e=>({id:e.id,name:e.name,date:e.ev_date,time:e.ev_time||'',code:e.code,next:e.nr_next,cats:e.cats||[],approved:e.approved_seats||null,viza:e.viza||'',closed:e.closed_at||null,tickets:byEv[e.id]||[]}))};
   if(view==='loading'||view==='login'||view==='setup')view='evenimente';
   render();
 }
@@ -295,8 +317,23 @@ V.evenimente=()=>{
    <p class="mut">Pagina clubului pentru Facebook (<b>vreaubilet.aplicatii-utile.ro/${esc(D.club.slug||'')}</b>) pornește după configurarea plăților cu cardul, în etapa următoare.</p></div>`;
 };
 
+function docsCard(ev){
+  const n=realT(ev).length,ap=appr(ev),ln=lastNr(ev),ser=D.club.prefix+ev.code;
+  return `<div class="card"><h2>Documente pentru primărie</h2>
+   <p class="mut">Seria <b>${esc(ser)}</b>, plaja <b>000001 – ${pad(ap,6)}</b>${ev.approved?'':' (nesetată: pune locurile aprobate din „Editează”)'}. Emise până acum: ${n}${n?` (ultimul nr. ${pad(ln,6)})`:''}.${ev.viza?` Viza primăriei: ${esc(ev.viza)}.`:''}</p>
+   ${isDemo()?`<p class="note">În modul Demo documentele se pot vedea, dar sunt marcate „DEMO”.</p>`:''}
+   <h3>1. Înainte de vânzare</h3>
+   <button class="btn alt" data-doc="cerere">Cerere de înregistrare / vizare</button>
+   <h3>2. După eveniment</h3>
+   ${ev.closed?`<button class="btn alt" data-doc="pv">Proces-verbal de vânzare și anulare</button> <button class="btn alt" data-doc="raport">Raport de vânzări (anexă)</button>`
+   :`<p class="mut">După meci închizi vânzarea: numerele rămase neemise (${n<ap?`${pad(ln+1,6)} – ${pad(ap,6)}`:'niciunul'}) se anulează și se face procesul-verbal.</p><button class="btn" id="closeSale">Închide vânzarea</button>`}
+   <h3>Pentru funcționarul de la taxe</h3>
+   <button class="btn alt" data-doc="nota">Notă de informare: bilete emise electronic</button>
+   <p class="note">Toate se tipăresc pe A4 (sau „Salvează ca PDF” din fereastra de tipărire) și se semnează. Formularele primăriei diferă de la oraș la oraș: dacă ți se cere formularul lor, copiezi cifrele de aici.</p></div>`;
+}
+
 function evDetail(ev){
-  const free=freeInvites(D.stadium.cap),inv=invites(ev).length;
+  const free=freeInv(ev),inv=invites(ev).length;
   const rows=ev.cats.map(c=>{const n=issuedIn(ev,c);
     return `<tr><td>${esc(c.name)}</td><td class="n">${lei(c.price)}</td><td class="n">${n} / ${c.qty}</td><td class="n">${lei(n*c.price)}</td></tr>`}).join('');
   const last=ev.tickets.slice(-12).reverse().map(t=>`<tr><td class="n">${esc(t.serie)} ${pad(t.nr,6)}</td><td>${esc(tName(t))}</td><td>${kindLbl[t.kind]}</td><td class="hide-s">${esc(t.buyer)}${t.email?' · ✉':''}</td><td>${t.used?'<span class="pill">intrat</span>':''}</td><td class="n"><button class="btn sm alt" data-show="${esc(t.id)}">Bilet</button></td></tr>`).join('');
@@ -308,7 +345,7 @@ function evDetail(ev){
    <div><label for="sQty">Bucăți</label><input id="sQty" type="number" min="1" max="20" value="1" inputmode="numeric"></div></div>
    <div class="row"><div><label for="sBuyer">Nume (opțional)</label><input id="sBuyer" placeholder="ex. Popescu Ion"></div>
    <div><label for="sEmail">E-mail, dacă îl dă (opțional)</label><input id="sEmail" type="email" inputmode="email" placeholder="ex. ion@exemplu.ro"></div></div>
-   <button class="btn gold" id="sell">Emite și tipărește</button>
+   ${ev.closed?`<p class="note" style="color:var(--bad)"><b>Vânzarea e închisă</b> (${esc(fmtDT(ev.closed))}). Nu se mai emit bilete.</p>`:`<button class="btn gold" id="sell">Emite și tipărește</button>`}
    <p class="note">${isDemo()?`Bilete de test la acest eveniment: ${demoT(ev).length} din ${DEMO_MAX}.`:`Următorul bilet: Seria ${esc(D.club.prefix+ev.code)} nr. ${pad(ev.next,6)}.`} Trimiterea pe e-mail pornește în etapa următoare; acum se salvează adresa.</p></div>
   <div class="card"><h2>${esc(ev.name)}</h2>
    <div class="mut">${esc(fmtDate(ev.date))} · ${esc(ev.time)} · ${esc(D.stadium.name)} (${D.stadium.cap.toLocaleString('ro-RO')} locuri)</div>
@@ -319,10 +356,11 @@ function evDetail(ev){
    <button class="btn alt" id="editCats">Editează tribunele și prețurile</button>
    <button class="btn alt" data-desf="${esc(ev.id)}">Desfășurător</button></div>
   <div class="card"><h2>Invitații</h2>
-   <p class="mut">Limita gratuită pentru ${esc(D.stadium.name)}: <b>${free}</b> pe eveniment. Peste limită, fiecare invitație se taxează ca un bilet.</p>
+   <p class="mut">Limita gratuită la acest eveniment: <b>${free}</b> (calculată din ${appr(ev).toLocaleString('ro-RO')} locuri aprobate). Peste limită, fiecare invitație se taxează ca un bilet.</p>
    <div class="row"><div><label for="iQty">Bucăți</label><input id="iQty" type="number" min="1" max="200" value="1" inputmode="numeric"></div>
    <div><label for="iFor">Pentru</label><input id="iFor" placeholder="ex. Presă, sponsor"></div></div>
-   <button class="btn alt" id="inv">Emite și tipărește invitațiile</button></div>
+   ${ev.closed?'':`<button class="btn alt" id="inv">Emite și tipărește invitațiile</button>`}</div>
+  ${docsCard(ev)}
   <div class="card"><h2>Ultimele bilete</h2><div class="scroll"><table><thead><tr><th class="n">Serie / nr.</th><th>Tribună</th><th>Tip</th><th class="hide-s">Cumpărător</th><th></th><th></th></tr></thead><tbody>${last||'<tr><td colspan="6" class="mut">Încă niciun bilet.</td></tr>'}</tbody></table></div></div>`;
 }
 
@@ -347,7 +385,7 @@ V.raport=()=>{
   let n=0,cash=0,onl=0,over=0;const per=[];
   for(const ev of D.events){
     const s=sold(ev).filter(t=>String(t.at).slice(0,7)===ym);
-    const extra=Math.max(0,invites(ev).length-freeInvites(D.stadium.cap));
+    const extra=Math.max(0,invites(ev).length-freeInv(ev));
     const c=s.filter(t=>t.kind==='casa').length;
     const gr=invites(ev).filter(t=>String(t.at).slice(0,7)===ym).length;
     if(!s.length&&!gr)continue;
@@ -359,8 +397,51 @@ V.raport=()=>{
    <div class="stat"><b>${lei(feeFor(n))}</b><span>total taxă</span></div>
    <div class="stat"><b>${n>500?'0,75 lei':'1 leu'}</b><span>taxa pe bilet acum</span></div></div>
    <div class="scroll"><table><thead><tr><th>Eveniment</th><th class="n">Casă</th><th class="n">Online</th><th class="n">Gratuite</th><th class="n">Peste limită</th></tr></thead><tbody>${per.join('')||'<tr><td colspan="5" class="mut">Niciun bilet luna aceasta.</td></tr>'}</tbody></table></div>
-   <p class="note">Primele 500 de bilete din lună × 1 leu, restul × 0,75 lei. Pe factura lunară: biletele de la casă (${cash}) și invitațiile peste limită (${over}).</p></div>`;
+   <p class="note">Primele 500 de bilete din lună × 1 leu, restul × 0,75 lei. Pe factura lunară: biletele de la casă (${cash}) și invitațiile peste limită (${over}).</p></div>
+  ${decontCard()}`;
 };
+const GUIDE=[
+ ['Lege și impozitul pe spectacole',[
+  ['https://legislatie.just.ro/Public/DetaliiDocumentAfis/194296','Codul fiscal (Legea 227/2015)','Art. 481–483: impozitul pe spectacole, înregistrarea biletelor, plata până pe 10'],
+  ['https://legislatie.just.ro/Public/DetaliiDocumentAfis/76509','Legea 4/2008 – siguranța la competițiile sportive','Forma actualizată, cu modificările din 2026: numărul de bilete după gradul de risc și planul Jandarmeriei']]],
+ ['Modele de la primării care acceptă bilete electronice',[
+  ['https://extranet.brasovcity.ro/ServiciiDirectiaFiscalaInformatii/items/07_impozit_spectacole_PJ.html','Brașov – Direcția Fiscală','Cerere pentru bilete emise electronic, decont ITL 029, proces-verbal pentru biletele nevândute online'],
+  ['https://www.dfmt.ro/servicii-online/cereri-on-line','Timișoara – Direcția Fiscală','Cerere, decont și proces-verbal de anulare pentru bilete vândute online, cu raportul de vânzări din sistem'],
+  ['https://www.spit-ct.ro/wp-content/uploads/2024/07/Cerere-de-inregistrare-vizare-a-biletelor-de-intrare-la-spectacole.pdf','Constanța – model de cerere de vizare','Cererea de înregistrare / vizare a biletelor (PDF)'],
+  ['https://www.kompostor.ro/fiscalitate','Pașii de fiscalizare, explicați de o platformă de bilete','Serii pe categorii de preț, ce scrie pe bilet, timbre']]],
+ ['Plăți și unelte',[
+  ['https://www.ghiseul.ro','Ghiseul.ro','Plata online a impozitului pe spectacole, dacă primăria e înscrisă'],
+  ['https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter','RawBT (Android)','Legătura tabletei cu imprimanta termică Bluetooth de 80 mm'],
+  ['https://aplicatii-utile.ro','Ajutor VreauBilet','Activare cont, întrebări, capacitate de schimbat']]]
+];
+function guideCard(){
+  return `<div class="card"><h2>Ghid: pașii la fiecare eveniment</h2>
+   <ol class="steps"><li><b>Înainte:</b> la eveniment pui <b>locurile aprobate</b> (din planul Jandarmeriei), apoi tipărești <b>cererea de înregistrare / vizare</b> și o depui la taxe și impozite. Primul drum: ia și <b>nota de informare</b> pentru funcționar.</li>
+   <li><b>În ziua meciului:</b> vinzi la casă și online; la poartă se scanează biletele.</li>
+   <li><b>După:</b> apeși <b>Închide vânzarea</b>, tipărești <b>procesul-verbal</b> și <b>raportul de vânzări</b>, le semnezi.</li>
+   <li><b>Până pe 10 luna următoare:</b> decontul primăriei, cu cifrele din „Raport lunar”, plus procesele-verbale; plătești impozitul.</li></ol>
+   <button class="btn alt" data-doc="nota">Notă de informare pentru primărie</button>
+   ${GUIDE.map(([h,l])=>`<h3>${h}</h3><div class="links">${l.map(([u,t,d])=>`<a href="${u}" target="_blank" rel="noopener">${esc(t)} ↗<span>${esc(d)}</span></a>`).join('')}</div>`).join('')}
+   <p class="note">Formularele diferă de la o primărie la alta. Întreabă la ghișeu de „cererea de vizare pentru bilete emise electronic” și de procesul-verbal de anulare; dacă au formularele lor, copiezi cifrele din documentele de aici.</p></div>`;
+}
+let decM=null;
+function decontCard(){
+  const months=[...new Set(D.events.filter(e=>e.date).map(e=>e.date.slice(0,7)))].sort().reverse();
+  if(!months.length)return '';
+  const cur=new Date().toISOString().slice(0,7),prev=new Date(new Date().getFullYear(),new Date().getMonth()-1,15).toISOString().slice(0,7);
+  if(!decM||!months.includes(decM))decM=months.includes(prev)?prev:months.includes(cur)?cur:months[0];
+  const evs=D.events.filter(e=>e.date&&e.date.slice(0,7)===decM),rate=+D.club.tax_rate||0;
+  let tn=0,tv=0;
+  const rows=evs.map(ev=>{const s=sold(ev),v=s.reduce((a,t)=>a+t.price,0);tn+=s.length;tv+=v;
+    return `<tr><td>${esc(ev.name)}<div class="mut">${esc(ev.date.split('-').reverse().join('.'))} · seria ${esc(D.club.prefix+ev.code)}${ev.closed?'':' · <b>vânzare neînchisă</b>'}</div></td><td class="n">${s.length}</td><td class="n">${invites(ev).length}</td><td class="n">${lei(v)}</td>${rate?`<td class="n">${lei(Math.round(v*rate)/100)}</td>`:''}</tr>`}).join('');
+  const ml=m=>new Date(m+'-15').toLocaleDateString('ro-RO',{month:'long',year:'numeric'});
+  const due=new Date(+decM.slice(0,4),+decM.slice(5,7),10).toLocaleDateString('ro-RO',{day:'numeric',month:'long',year:'numeric'});
+  return `<div class="card"><h2>Pentru decontul la primărie</h2>
+   <label for="decM">Luna în care au avut loc evenimentele</label><select id="decM">${months.map(m=>`<option value="${m}"${m===decM?' selected':''}>${ml(m)}</option>`).join('')}</select>
+   <div class="scroll"><table><thead><tr><th>Eveniment</th><th class="n">Vândute</th><th class="n">Gratuite</th><th class="n">Încasări</th>${rate?`<th class="n">Impozit ${String(rate).replace('.',',')}%</th>`:''}</tr></thead><tbody>${rows}
+   <tr><td><b>Total ${ml(decM)}</b></td><td class="n"><b>${tn}</b></td><td></td><td class="n"><b>${lei(tv)}</b></td>${rate?`<td class="n"><b>${lei(Math.round(tv*rate)/100)}</b></td>`:''}</tr></tbody></table></div>
+   <p class="note">Impozitul pe spectacole se declară și se plătește până pe <b>${due}</b>, pe decontul primăriei (ex. ITL 017 la București, ITL 029 la Brașov), împreună cu procesele-verbale de anulare. ${rate?'Impozitul e o estimare cu cota pusă în „Club și stadion”; cota exactă o stabilește consiliul local.':'Pune cota impozitului (din hotărârea consiliului local) în „Club și stadion” ca să vezi aici și suma estimată.'}</p></div>`;
+}
 
 V.club=()=>{
   const s=D.stadium,sum=s.sectors.reduce((a,x)=>a+x.qty,0),usedSeries=D.events.some(e=>e.tickets.length);
@@ -368,6 +449,10 @@ V.club=()=>{
    <p><span class="pill">${isDemo()?'Cont Demo':'Cont activ'}</span></p>
    <label for="cName">Nume club / organizator</label><input id="cName" value="${esc(D.club.name)}">
    <label for="cCui">CUI (apare pe bilet)</label><input id="cCui" value="${esc(D.club.cui)}">
+   <label for="cAddr">Sediul (apare pe bilet și pe documente)</label><input id="cAddr" value="${esc(D.club.address||'')}" placeholder="ex. Str. Stadionului nr. 1, Drobeta-Turnu Severin">
+   <div class="row"><div><label for="cTown">Localitatea (primăria unde declari)</label><input id="cTown" value="${esc(D.club.town||'')}" placeholder="ex. Drobeta-Turnu Severin"></div>
+   <div><label for="cRep">Reprezentant legal</label><input id="cRep" value="${esc(D.club.rep||'')}" placeholder="ex. Popescu Ion, președinte"></div></div>
+   <label for="cTax">Cota impozitului pe spectacole, % (opțional)</label><input id="cTax" type="number" inputmode="decimal" step="0.1" value="${D.club.tax_rate??''}" placeholder="ex. 2">
    <label for="cSer">Prefixul seriei biletelor</label><input id="cSer" value="${esc(D.club.prefix)}" maxlength="5" ${usedSeries?'disabled':''}>
    <p class="note">${usedSeries?'Prefixul e folosit, deci nu se mai schimbă.':'Se blochează la primul bilet emis.'} Fiecare eveniment are seria prefix + cod, cu numere de la 000001. În plus, fiecare bilet are un număr general al clubului (următorul: ${pad(D.club.gen_next,7)}).</p>
    <button class="btn" id="cSave">Salvează</button></div>
@@ -375,7 +460,7 @@ V.club=()=>{
    <label for="stName">Nume</label><input id="stName" value="${esc(s.name)}">
    <label for="stCap">Capacitate totală (locuri)</label><input id="stCap" type="number" value="${s.cap}" disabled>
    <p class="note">Capacitatea e blocată. O poate schimba doar administratorul VreauBilet.</p>
-   <p class="mut">Invitații gratuite pe eveniment: <b>${freeInvites(s.cap)}</b> (10% din primele 1.000 de locuri, 3% până la 5.000, 2% peste).</p>
+   <p class="mut">Invitațiile gratuite se calculează la fiecare eveniment din locurile aprobate pentru vânzare: 10% din primele 1.000, 3% până la 5.000, 2% peste. La toată capacitatea ar fi <b>${freeInvites(s.cap)}</b>.</p>
    <h3>Tribune și peluze</h3>
    <p class="mut">Denumirile pe care le știu fanii. Câte vrei. Le poți redenumi oricând (biletele deja emise își păstrează numele).</p>
    <div class="lines two" id="secs"><div class="ln hd"><span>Denumire</span><span>Locuri</span><span></span></div>${s.sectors.map(x=>lineSec(x.name,x.qty)).join('')}</div>
@@ -385,6 +470,7 @@ V.club=()=>{
    <button class="btn" id="stSave">Salvează stadionul</button></div>
   <div class="card"><h2>Casa de bilete</h2>
    <p class="mut">Imprimanta: termică Bluetooth, rolă de 80 mm, conectată la tableta de la casă.</p></div>
+  ${guideCard()}
   <div class="card"><h2>Cont</h2><p class="mut">${esc(user&&user.email)}</p><button class="btn alt" id="logout">Ieși din cont</button></div>`;
 };
 
@@ -456,26 +542,130 @@ function csv(ev){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`desfasurator-${D.club.prefix}${ev.code}.csv`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
 }
 
+/* ---------- documente pentru primărie (A4) ---------- */
+function docOrg(){const C=D.club;return `<div class="hd"><b>${esc(C.name)}</b> · CUI ${esc(C.cui)}<br>Sediul: ${esc(C.address||dots)}<br>Localitatea: ${esc(C.town||dots)}</div>`}
+const docDemo=()=>isDemo()?`<p style="text-align:center;font-weight:700;border:2px solid #000;padding:4px">DEMO – DOCUMENT DE TEST, NEVALABIL</p>`:'';
+const evLine=ev=>`<b>${esc(ev.name)}</b>, ${esc(D.stadium.name)}${D.club.town?', '+esc(D.club.town):''}, data ${ev.date?esc(ev.date.split('-').reverse().join('.')):dots}, ora ${esc(ev.time)}`;
+const sigs=(a,b)=>`<div class="sig"><div>${a}<br><br>Semnătura și ștampila<br>${dots}</div><div>${b}<br><br>Semnătura<br>${dots}</div></div>`;
+function docCerere(ev){
+  const C=D.club,ap=appr(ev),ser=C.prefix+ev.code,free=freeInv(ev);
+  const paid=ev.cats.reduce((a,c)=>a+c.qty,0),val=ev.cats.reduce((a,c)=>a+c.qty*c.price,0);
+  return `<div class="doc">${docDemo()}${docOrg()}
+   <p style="margin-top:14px">Către: <b>Direcția de impozite și taxe locale / Compartimentul de specialitate al Primăriei ${esc(C.town||dots)}</b></p>
+   <h1>Cerere pentru înregistrarea / vizarea biletelor de intrare la spectacole emise electronic</h1>
+   <p>Subsemnatul(a) ${esc(C.rep||dots)}, în calitate de reprezentant legal / împuternicit al <b>${esc(C.name)}</b>, CUI ${esc(C.cui)}, în conformitate cu art. 481 alin. (4) lit. a) din Legea nr. 227/2015 privind Codul fiscal, vă rog să înregistrați / vizați biletele de intrare pentru:</p>
+   <p>${evLine(ev)}.</p>
+   <p>Biletele se emit electronic, prin sistem propriu de înseriere și numerotare, cu programul informatic VreauBilet: la casa de bilete (tipărite pe loc, pe imprimantă termică) și online (bilet PDF / e-mail). Fiecare bilet conține organizatorul, CUI-ul, sediul, evenimentul, data, tribuna, tariful, seria și numărul, precum și un cod de acces unic, valabil pentru o singură intrare.</p>
+   <h2>Seria și plaja de numere</h2>
+   <table><thead><tr><th>Seria</th><th>De la nr.</th><th>Până la nr.</th><th class="n">Număr bilete</th></tr></thead>
+   <tbody><tr><td><b>${esc(ser)}</b></td><td>000001</td><td>${pad(ap,6)}</td><td class="n">${ap.toLocaleString('ro-RO')}</td></tr></tbody></table>
+   <h2>Tarife pe tribune / categorii</h2>
+   <table><thead><tr><th>Tribună / categorie</th><th class="n">Tarif (lei)</th><th class="n">Nr. maxim bilete</th><th class="n">Valoare maximă (lei)</th></tr></thead><tbody>
+   ${ev.cats.map(c=>`<tr><td>${esc(c.name)}</td><td class="n">${lei(c.price)}</td><td class="n">${c.qty.toLocaleString('ro-RO')}</td><td class="n">${lei(c.qty*c.price)}</td></tr>`).join('')}
+   <tr><td>Invitații (gratuite)</td><td class="n">0 lei</td><td class="n">${free.toLocaleString('ro-RO')}</td><td class="n">0 lei</td></tr>
+   <tr><td><b>Total bilete cu plată</b></td><td></td><td class="n"><b>${paid.toLocaleString('ro-RO')}</b></td><td class="n"><b>${lei(val)}</b></td></tr></tbody></table>
+   <p class="sm">Numerele se atribuie automat, în ordinea emiterii, continuu în cadrul plajei, indiferent de tribună (tribuna și tariful sunt tipărite pe fiecare bilet). Sistemul nu permite sărirea sau repetarea numerelor. Pe lângă numărul din serie, fiecare bilet poartă și un număr general al organizatorului. Numerele rămase neemise la încheierea vânzării se anulează prin proces-verbal, care se depune împreună cu decontul lunar, până la data de 10 a lunii următoare.</p>
+   <p class="sm">Anexez: copie a certificatului de înregistrare; copie a actului de identitate al reprezentantului / împuternicirea, după caz.</p>
+   <p>Data: ${dots}</p>
+   ${sigs('Reprezentant legal / împuternicit<br>'+esc(C.rep||''),'')}
+   <div class="box">Rezervat compartimentului de specialitate: s-au înregistrat / vizat ${ap.toLocaleString('ro-RO')} bilete, seria ${esc(ser)}, nr. 000001 – ${pad(ap,6)}, sub nr. ${dots} din ${dots}.<br><br>Inspector: ${dots} &nbsp; Semnătura: ${dots}</div>
+   <p class="sm">Se întocmește în două exemplare; un exemplar vizat rămâne la organizator.</p></div>`;
+}
+function docPV(ev){
+  const C=D.club,ap=appr(ev),ser=C.prefix+ev.code,rows=realT(ev),ln=lastNr(ev);
+  const sd=rows.filter(t=>t.kind==='casa'||t.kind==='online'),gr=rows.filter(t=>t.kind==='invitatie'),an=rows.filter(t=>t.kind==='anulat');
+  const byCat=ev.cats.map(c=>{const x=sd.filter(t=>t.cat===c.id);const casa=x.filter(t=>t.kind==='casa').length;return {name:c.name,price:c.price,casa,onl:x.length-casa,n:x.length,val:x.reduce((a,t)=>a+t.price,0)}});
+  // categorii șterse/redenumite: tot ce nu se potrivește
+  const other=sd.filter(t=>!ev.cats.some(c=>c.id===t.cat));if(other.length)byCat.push({name:'Alte categorii',price:'',casa:other.filter(t=>t.kind==='casa').length,onl:other.filter(t=>t.kind!=='casa').length,n:other.length,val:other.reduce((a,t)=>a+t.price,0)});
+  const tot=sd.reduce((a,t)=>a+t.price,0),over=Math.max(0,gr.length-freeInv(ev));
+  return `<div class="doc">${docDemo()}${docOrg()}
+   <h1>Proces-verbal privind vânzarea biletelor de intrare și anularea biletelor rămase neemise</h1>
+   <p>Încheiat astăzi, ${dots}, la sediul ${esc(C.name)}, pentru evenimentul ${evLine(ev)}.</p>
+   <p>Bilete înregistrate / vizate la primărie: seria <b>${esc(ser)}</b>, nr. 000001 – ${pad(ap,6)} (${ap.toLocaleString('ro-RO')} bilete)${ev.viza?`, viza nr. ${esc(ev.viza)}`:''}. Vânzarea a fost închisă în sistemul informatic la ${esc(fmtDT(ev.closed))}.</p>
+   <h2>1. Situația plajei de numere</h2>
+   <table><thead><tr><th>Situația</th><th>Numere</th><th class="n">Bucăți</th></tr></thead><tbody>
+   <tr><td>Bilete emise (vândute, gratuite, anulate după emitere)</td><td>${rows.length?`000001 – ${pad(ln,6)}`:'—'}</td><td class="n">${rows.length.toLocaleString('ro-RO')}</td></tr>
+   <tr><td><b>Numere neemise, anulate prin prezentul proces-verbal</b></td><td>${ln<ap?`${pad(ln+1,6)} – ${pad(ap,6)}`:'—'}</td><td class="n"><b>${Math.max(0,ap-ln).toLocaleString('ro-RO')}</b></td></tr>
+   <tr><td>Total plajă vizată</td><td>000001 – ${pad(ap,6)}</td><td class="n">${ap.toLocaleString('ro-RO')}</td></tr></tbody></table>
+   <h2>2. Bilete vândute, pe tribune</h2>
+   <table><thead><tr><th>Tribună / categorie</th><th class="n">Tarif</th><th class="n">La casă</th><th class="n">Online</th><th class="n">Total</th><th class="n">Valoare</th></tr></thead><tbody>
+   ${byCat.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${r.price===''?'':lei(r.price)}</td><td class="n">${r.casa}</td><td class="n">${r.onl}</td><td class="n">${r.n}</td><td class="n">${lei(r.val)}</td></tr>`).join('')}
+   <tr><td><b>Total vândute</b></td><td></td><td class="n">${sd.filter(t=>t.kind==='casa').length}</td><td class="n">${sd.filter(t=>t.kind==='online').length}</td><td class="n"><b>${sd.length}</b></td><td class="n"><b>${lei(tot)}</b></td></tr></tbody></table>
+   <h2>3. Bilete gratuite și anulate după emitere</h2>
+   <table><tbody><tr><td>Invitații (gratuite), valoare 0 lei</td><td class="n">${gr.length}</td></tr>
+   <tr><td>Bilete anulate după emitere${an.length?': '+an.map(t=>pad(t.nr,6)).join(', '):''}</td><td class="n">${an.length}</td></tr></tbody></table>
+   <h2>4. Concluzie</h2>
+   <p>Total încasat din vânzarea biletelor: <b>${lei(tot)}</b>, bază de calcul pentru impozitul pe spectacole, care se declară prin decontul lunar. Numerele neemise ${ln<ap?`(${pad(ln+1,6)} – ${pad(ap,6)})`:''} au fost anulate în sistemul informatic și nu mai pot fi emise. Lista fiecărui bilet emis (număr, tribună, tip, tarif) este cuprinsă în raportul de vânzări anexat, generat de sistemul informatic.</p>
+   ${over?`<p class="sm">Notă internă: ${over} invitații au depășit limita gratuită a organizatorului.</p>`:''}
+   ${sigs('Organizator – reprezentant legal<br>'+esc(C.rep||''),'Întocmit (casier / responsabil bilete)<br>'+dots)}
+   <div class="box">Reprezentantul compartimentului de specialitate (dacă participă): ${dots} &nbsp; Semnătura: ${dots}</div>
+   <p class="sm">Anexă: Raportul de vânzări emis de sistemul informatic VreauBilet.</p></div>`;
+}
+function docRaport(ev){
+  const C=D.club,rows=realT(ev).sort((a,b)=>a.nr-b.nr);
+  const tot=rows.reduce((a,t)=>a+((t.kind==='casa'||t.kind==='online')?t.price:0),0);
+  return `<div class="doc">${docDemo()}${docOrg()}
+   <h1>Raport de vânzări – anexă la procesul-verbal</h1>
+   <p>${evLine(ev)} · seria ${esc(C.prefix+ev.code)} · generat de sistemul informatic VreauBilet la ${esc(fmtDT(new Date().toISOString()))}.</p>
+   <table><thead><tr><th>Nr.</th><th>Nr. general</th><th>Tribună</th><th>Tip</th><th class="n">Tarif</th><th>Emis la</th></tr></thead><tbody>
+   ${rows.map(t=>`<tr><td>${esc(t.serie)} ${pad(t.nr,6)}</td><td>${pad(t.gen,7)}</td><td>${esc(t.kind==='invitatie'?'—':t.catName)}</td><td>${t.kind==='invitatie'?'Gratuit':kindLbl[t.kind]}</td><td class="n">${(t.kind==='casa'||t.kind==='online')?lei(t.price):'0 lei'}</td><td>${esc(fmtDT(t.at))}</td></tr>`).join('')||'<tr><td colspan="6">Niciun bilet emis.</td></tr>'}
+   <tr><td colspan="4"><b>Total: ${rows.length} bilete emise</b></td><td class="n"><b>${lei(tot)}</b></td><td></td></tr></tbody></table>
+   ${sigs('Organizator – reprezentant legal<br>'+esc(C.rep||''),'')}</div>`;
+}
+function docNota(ev){
+  const C=D.club,ser=ev?C.prefix+ev.code:C.prefix+'…';
+  return `<div class="doc">${docOrg()}
+   <p style="margin-top:14px">Către: <b>Direcția de impozite și taxe locale / Compartimentul de specialitate al Primăriei ${esc(C.town||dots)}</b></p>
+   <h1>Notă de informare privind biletele de intrare emise electronic</h1>
+   <p>Începând cu evenimentele organizate în ${esc(D.stadium.name)}, <b>${esc(C.name)}</b> emite biletele de intrare electronic, prin aplicația VreauBilet, în locul carnetelor tipărite la tipografie. Prin prezenta vă prezentăm, pe scurt, cum se respectă aceleași obligații.</p>
+   <h2>Temeiul legal</h2>
+   <p>Normele metodologice de aplicare a Codului fiscal permit persoanelor care datorează impozitul pe spectacole să emită biletele prin sistem propriu de înseriere și numerotare, folosind un program informatic propriu, cu respectarea conținutului minim obligatoriu al biletului. Obligațiile de la art. 481 alin. (4) din Codul fiscal (înregistrarea biletelor, anunțarea tarifelor, emiterea de bilete pentru toate sumele încasate, documente justificative la cerere) rămân neschimbate, iar impozitul se declară și se plătește lunar, până la data de 10 a lunii următoare (art. 483).</p>
+   <h2>Ce este la fel ca la carnete</h2>
+   <table><thead><tr><th style="width:38%">Carnete tipărite</th><th>Bilete emise electronic (VreauBilet)</th></tr></thead><tbody>
+   <tr><td>Carnete cu serie și numere, ștampilate de primărie înainte de vânzare</td><td>Cerere de înregistrare / vizare cu seria și plaja de numere (ex. ${esc(ser)} nr. 000001 – …), tarifele pe tribune și valoarea, depusă înainte de vânzare; un exemplar vizat rămâne la club</td></tr>
+   <tr><td>Biletul rupt din carnet, cu cotor</td><td>Biletul tipărit pe loc la casă (imprimantă termică) sau trimis online (PDF), cu serie, număr, tribună, tarif, organizator, CUI și cod unic de acces</td></tr>
+   <tr><td>Biletele rămase nevândute se ștampilează „anulat” și se casează prin proces-verbal</td><td>După eveniment vânzarea se închide în sistem; numerele neemise se anulează automat și apar în procesul-verbal de anulare, care se depune odată cu decontul</td></tr>
+   <tr><td>Socoteala pe carnete și cotoare</td><td>Raportul de vânzări emis de sistemul informatic: fiecare număr de bilet, tribuna, tipul (casă, online, gratuit, anulat), tariful, data și ora emiterii</td></tr>
+   <tr><td>Decontul lunar</td><td>Același decont, pe formularul primăriei, cu cifrele din procesul-verbal</td></tr></tbody></table>
+   <h2>Garanții ale sistemului</h2>
+   <p>Numerele se atribuie automat, în ordine, fără să poată fi sărite, repetate sau modificate de casier. Nu se pot emite mai multe bilete decât plaja înregistrată. După închiderea vânzării nu se mai poate emite niciun bilet. Fiecare bilet poate fi folosit o singură dată: la intrare se scanează codul QR, iar o a doua scanare arată „deja folosit”. Pe lângă numărul din serie, fiecare bilet are un număr general al organizatorului, continuu, inclusiv pentru invitațiile gratuite, ca să nu existe goluri în evidență.</p>
+   <h2>Control</h2>
+   <p>La cererea dumneavoastră punem la dispoziție, oricând, raportul de vânzări complet (tipărit sau în format Excel) și putem verifica pe loc orice bilet după serie și număr sau după codul de acces.</p>
+   <h2>Practică în alte localități</h2>
+   <p class="sm">Procedura pentru bilete emise electronic sau vândute prin platforme online este deja folosită, de exemplu, la Direcția Fiscală a Municipiului Brașov (cerere pentru biletele emise electronic, decont ITL 029, proces-verbal pentru biletele rămase nevândute online) și la Direcția Fiscală a Municipiului Timișoara (cerere, decont și proces-verbal de anulare, însoțite de raportul de vânzări emis de sistemul informatic).</p>
+   <p>Dacă direcția dumneavoastră folosește formulare proprii, le completăm cu plăcere pe acelea. Vă mulțumim.</p>
+   ${sigs('Reprezentant legal<br>'+esc(C.rep||''),'')}</div>`;
+}
+function showDoc(html,name){
+  modal(`<div class="card"><div style="overflow:auto;max-height:65vh;background:#e9ece9;padding:10px;border-radius:10px">${html}</div>
+   <div class="acts" style="justify-content:flex-start"><button class="btn gold" id="docPrint">Tipărește / salvează PDF</button><button class="btn alt" data-close>Închide</button></div></div>`);
+  showDoc.cur=html;showDoc.name=name;
+}
+function printDoc(){
+  const p=$('print');p.className='a4';p.innerHTML=showDoc.cur||'';const t=document.title;document.title=showDoc.name||t;
+  setTimeout(()=>{try{window.print()}catch(e){}document.title=t;setTimeout(()=>{p.className='';p.innerHTML=''},500)},50);
+}
+
 /* ---------- bilet: ecran, tipărire, PDF ---------- */
 function ticketCard(ev,t){
-  return `<div class="ticket" style="position:relative">${t.demo?'<div class="demostamp">DEMO – NEVALABIL</div>':''}<div class="l"><div class="brand">VREAUBILET · ${esc(D.club.name)}</div><div style="font-size:12px;color:#5b6b62">CUI ${esc(D.club.cui)}</div>
+  return `<div class="ticket" style="position:relative">${t.demo?'<div class="demostamp">DEMO – NEVALABIL</div>':''}<div class="l"><div class="brand">VREAUBILET · ${esc(D.club.name)}</div><div style="font-size:12px;color:#5b6b62">CUI ${esc(D.club.cui)}${D.club.address?' · '+esc(D.club.address):''}</div>
      <h3>${esc(ev.name)}</h3>
      <div>${esc(fmtDate(ev.date))} · ora ${esc(ev.time)}</div><div>${esc(D.stadium.name)}</div>
      <p style="margin:10px 0 0"><b>${esc(tName(t))}</b>${t.kind!=='invitatie'?' · '+lei(t.price):''}</p>
      ${t.buyer?`<div style="font-size:14px">${esc(t.buyer)}</div>`:''}
-     <div class="serie" style="margin-top:6px">${esc(serial(t))}</div><div class="serie" style="font-weight:400">${esc(genNo(t))}</div></div>
+     <div class="serie" style="margin-top:6px">${esc(serial(t))}</div><div class="serie" style="font-weight:400">${esc(genNo(t))}</div><div style="font-size:11px;color:#5b6b62;margin-top:4px">Biletul se va păstra pentru control.</div></div>
    <div class="r">${qrSvg(qrText(ev,t),4)}<div class="code">${esc(t.code)}</div></div></div>`;
 }
 function printHTML(ev,t){
-  return `<div class="pt">${t.demo?'<div class="cat" style="display:block;text-align:center;margin:0 0 2mm">DEMO – NEVALABIL</div>':''}<div class="b">VREAUBILET</div><div>${esc(D.club.name)} · CUI ${esc(D.club.cui)}</div>
+  return `<div class="pt">${t.demo?'<div class="cat" style="display:block;text-align:center;margin:0 0 2mm">DEMO – NEVALABIL</div>':''}<div class="b">VREAUBILET</div><div>${esc(D.club.name)} · CUI ${esc(D.club.cui)}</div>${D.club.address?`<div class="s" style="text-align:left">Sediul: ${esc(D.club.address)}</div>`:''}
    <h3>${esc(ev.name)}</h3>
    <div>${esc(fmtDate(ev.date))} · ora ${esc(ev.time)}</div><div>${esc(D.stadium.name)}</div>
    <div class="cat">${esc(tName(t))}</div>${t.kind!=='invitatie'?`<div>Preț: ${lei(t.price)}</div>`:''}
    <div class="q">${qrSvg(qrText(ev,t),3)}</div>
    <div class="c">${esc(t.code)}</div><div class="sr">${esc(serial(t))}</div><div class="s" style="font-size:9pt">${esc(genNo(t))}</div>
-   <div class="s">Valabil pentru o singură intrare. Loc liber în tribuna aleasă.</div></div>`;
+   <div class="s">Valabil pentru o singură intrare. Loc liber în tribuna aleasă.</div><div class="s"><b>Biletul se va păstra pentru control.</b></div></div>`;
 }
-function doPrint(ev,list){$('print').innerHTML=list.map(t=>printHTML(ev,t)).join('');setTimeout(()=>{try{window.print()}catch(e){}},50)}
+function doPrint(ev,list){$('print').className='';$('print').innerHTML=list.map(t=>printHTML(ev,t)).join('');setTimeout(()=>{try{window.print()}catch(e){}},50)}
 function showTickets(ev,list){
   const ids=list.map(x=>x.id).join(','),t=list[0];
   modal(`${ticketCard(ev,t)}
@@ -502,7 +692,7 @@ function ticketImage(ev,t){
     img.onload=()=>{const s=300;cx.imageSmoothingEnabled=false;cx.drawImage(img,(W-s)/2,y+100,s,s);
       cx.textAlign='center';cx.font='700 44px "Courier New",monospace';cx.fillText(t.code,W/2,y+450);
       cx.font='600 22px Inter,Arial';cx.fillText(serial(t),W/2,y+488);if(t.demo){cx.save();cx.translate(W/2,H/2);cx.rotate(-0.5);cx.font='800 64px Arial';cx.fillStyle='rgba(214,69,69,.35)';cx.fillText('DEMO – NEVALABIL',0,0);cx.restore();cx.fillStyle='#12201a'}cx.font='400 18px Inter,Arial';cx.fillText(genNo(t),W/2,y+516);
-      cx.font='400 17px Inter,Arial';cx.fillStyle='#5b6b62';cx.fillText('Valabil pentru o singură intrare. Loc liber în tribuna aleasă.',W/2,H-36);
+      cx.font='400 17px Inter,Arial';cx.fillStyle='#5b6b62';cx.fillText('Valabil pentru o singură intrare. Loc liber în tribuna aleasă.',W/2,H-50);cx.font='600 17px Inter,Arial';cx.fillText('Biletul se va păstra pentru control.',W/2,H-24);
       res(cv)};
     img.onerror=()=>res(cv);
     try{const q=qrcode(0,'M');q.addData(qrText(ev,t));q.make();img.src=q.createDataURL(8,2)}catch(e){res(cv)}
@@ -556,22 +746,29 @@ function catForm(title,btnId,cats,withHead){
    <h3>Tribune / categorii</h3><div class="mut" style="font-size:13px">Câte vrei, cu denumirile clubului. Preț în lei · bilete puse la vânzare.</div>
    <div class="lines" id="nCats" style="margin-top:6px"><div class="ln hd"><span>Denumire</span><span>Preț</span><span>Bilete</span><span></span></div>${cats.map(c=>lineCat(c.name,c.price,c.qty,c.id)).join('')}</div>
    <button class="btn alt sm" id="addCat" style="margin-top:4px">+ Adaugă categorie</button>
-   <p class="note">Total maxim: capacitatea stadionului, ${D.stadium.cap.toLocaleString('ro-RO')} locuri.</p>
+   <p class="note">Totalul pe tribune nu poate trece de locurile aprobate pentru vânzare.</p>
    <p class="note" id="nErr" style="color:var(--bad)"></p>
    <button class="btn" id="${btnId}">Salvează</button> <button class="btn alt" data-close>Renunță</button></div>`;
 }
+const apprField=(v,viza)=>`<label for="nAppr">Locuri aprobate pentru vânzare</label><input id="nAppr" type="number" inputmode="numeric" value="${v}">
+   <p class="note">Plaja de numere declarată la primărie: 000001 – acest număr. Propunem 90% din capacitate (${D.stadium.cap.toLocaleString('ro-RO')} locuri); pune numărul din planul aprobat de Jandarmerie, dacă e altul. Din el se calculează și invitațiile gratuite.</p>
+   ${viza!==undefined?`<label for="nViza">Nr. și data vizei de la primărie (opțional)</label><input id="nViza" value="${esc(viza)}" placeholder="ex. 1234 / 20.11.2026">`:''}`;
+const readAppr=()=>Math.floor(+$('nAppr').value||0);
 function nextCode(){const nums=D.events.map(e=>+e.code).filter(n=>Number.isInteger(n));return String((nums.length?Math.max(...nums):0)+1).padStart(2,'0')}
 function newEventForm(){
   const cats=D.stadium.sectors.map(s=>({name:s.name,price:'',qty:s.qty}));const code=nextCode();
   modal(catForm('Eveniment nou','nSave',cats,`<label for="nName">Nume</label><input id="nName" placeholder="ex. Etapa 15 · ${esc(D.club.name)} – Unirea">
    <label for="nCode">Cod eveniment (intră în seria biletelor)</label><input id="nCode" maxlength="4" value="${code}">
    <p class="note">Seria biletelor: ${esc(D.club.prefix)} + cod (ex. ${esc(D.club.prefix)}${code}). Poți pune și „C1” pentru cupă, „A1” pentru amical.</p>
-   <div class="row"><div><label for="nDate">Data</label><input id="nDate" type="date" value="${nextSat()}"></div><div><label for="nTime">Ora</label><input id="nTime" type="time" value="11:00"></div></div>`));
+   <div class="row"><div><label for="nDate">Data</label><input id="nDate" type="date" value="${nextSat()}"></div><div><label for="nTime">Ora</label><input id="nTime" type="time" value="11:00"></div></div>${apprField(suggestAppr())}`));
 }
-function validCats(cats,ev){
+function validCats(cats,ev,ap){
   const tot=cats.reduce((s,c)=>s+c.qty,0);
   if(!cats.length)return 'Pune cel puțin o tribună cu bilete.';
-  if(tot>D.stadium.cap)return `Ai pus ${tot} bilete, peste capacitatea de ${D.stadium.cap}.`;
+  if(!(ap>=1))return 'Pune numărul de locuri aprobate pentru vânzare.';
+  if(ap>D.stadium.cap)return `Locurile aprobate (${ap}) trec de capacitatea stadionului (${D.stadium.cap}).`;
+  if(ev&&ap<realT(ev).length)return `Sunt deja ${realT(ev).length} bilete emise; locurile aprobate nu pot fi mai puține.`;
+  if(tot>ap)return `Ai pus ${tot} bilete pe tribune, peste cele ${ap} locuri aprobate.`;
   if(ev)for(const c of cats){const n=ev.tickets.filter(t=>t.cat===c.id).length;if(c.qty<n)return `La „${c.name}” sunt deja ${n} bilete emise.`}
   if(ev){const gone=ev.cats.filter(o=>!cats.some(c=>c.id===o.id)&&issuedIn(ev,o)>0);if(gone.length)return `„${gone[0].name}” are bilete emise și nu se poate șterge.`}
   return '';
@@ -621,6 +818,9 @@ document.addEventListener('click',async e=>{
   const ev=D&&D.events.find(x=>x.id===openEv);
   if(b.dataset.print&&ev){const ids=b.dataset.print.split(',');doPrint(ev,ev.tickets.filter(t=>ids.includes(t.id)));return}
   if(b.dataset.show&&ev){showTickets(ev,[ev.tickets.find(t=>t.id===b.dataset.show)]);return}
+  if(b.dataset.doc){const k=b.dataset.doc,f={cerere:docCerere,pv:docPV,raport:docRaport,nota:docNota}[k];
+    const nm={cerere:'Cerere vizare bilete',pv:'Proces-verbal vanzare si anulare',raport:'Raport de vanzari',nota:'Nota de informare bilete electronice'}[k];
+    if(f)showDoc(f(ev||null),`${nm} ${ev?D.club.prefix+ev.code:''}`.trim());return}
   switch(b.id){
     case 'aSwitch':authMode=authMode==='login'?'signup':'login';authMsg='';render();break;
     case 'logout':await sb.auth.signOut();D=null;user=null;openEv=null;view='login';authMode='login';render();break;
@@ -646,17 +846,17 @@ document.addEventListener('click',async e=>{
       if(!name)return $('nErr').textContent='Scrie numele evenimentului.';
       if(!code)return $('nErr').textContent='Pune un cod pentru eveniment.';
       if(D.events.some(x=>x.code===code))return $('nErr').textContent=`Codul ${code} e deja folosit la alt eveniment.`;
-      const err=validCats(cats);if(err)return $('nErr').textContent=err;
+      const ap=readAppr(),err=validCats(cats,null,ap);if(err)return $('nErr').textContent=err;
       await busy(b,async()=>{
-        const r=await sb.from('vb_events').insert({club_id:D.club.id,code,name,ev_date:$('nDate').value||null,ev_time:$('nTime').value,cats}).select().single();
+        const r=await sb.from('vb_events').insert({club_id:D.club.id,code,name,ev_date:$('nDate').value||null,ev_time:$('nTime').value,cats,approved_seats:ap}).select().single();
         if(r.error)throw r.error;
-        D.events.push({id:r.data.id,name,date:r.data.ev_date,time:r.data.ev_time||'',code,next:1,cats,tickets:[]});
+        D.events.push({id:r.data.id,name,date:r.data.ev_date,time:r.data.ev_time||'',code,next:1,cats,approved:ap,viza:'',closed:null,tickets:[]});
         close();openEv=r.data.id;view='evenimente';render();toast('Eveniment creat');
       });break;}
-    case 'editCats':modal(catForm('Tribune și prețuri','cEdit',ev.cats));break;
+    case 'editCats':if(ev.closed){toast('Vânzarea e închisă: tribunele nu se mai modifică.');break}modal(catForm('Tribune, prețuri și locuri aprobate','cEdit',ev.cats,apprField(ev.approved||suggestAppr(),ev.viza)));break;
     case 'cEdit':{
-      const cats=readCats($('nCats')),err=validCats(cats,ev);if(err)return $('nErr').textContent=err;
-      await busy(b,async()=>{const r=await sb.from('vb_events').update({cats}).eq('id',ev.id);if(r.error)throw r.error;ev.cats=cats;close();render();toast('Categorii salvate')});break;}
+      const cats=readCats($('nCats')),ap=readAppr(),viza=$('nViza').value.trim(),err=validCats(cats,ev,ap);if(err)return $('nErr').textContent=err;
+      await busy(b,async()=>{const r=await sb.from('vb_events').update({cats,approved_seats:ap,viza}).eq('id',ev.id);if(r.error)throw r.error;ev.cats=cats;ev.approved=ap;ev.viza=viza;close();render();toast('Salvat')});break;}
     case 'sell':{
       const c=catOf(ev,$('sCat').value);if(!c)break;
       const q=Math.max(1,Math.min(20,Math.floor(+$('sQty').value||1))),em=$('sEmail').value.trim();
@@ -669,7 +869,7 @@ document.addEventListener('click',async e=>{
         render();showTickets(ev,made);doPrint(ev,made);
       });break;}
     case 'inv':{
-      const q=Math.max(1,Math.min(200,Math.floor(+$('iQty').value||1))),free=freeInvites(D.stadium.cap),had=invites(ev).length;
+      const q=Math.max(1,Math.min(200,Math.floor(+$('iQty').value||1))),free=freeInv(ev),had=invites(ev).length;
       await busy(b,async()=>{
         const r=await sb.rpc('vb_issue',{p_event:ev.id,p_cat:null,p_kind:'invitatie',p_qty:q,p_buyer:$('iFor').value.trim()||'Invitație',p_email:''});
         if(r.error)throw r.error;
@@ -678,12 +878,19 @@ document.addEventListener('click',async e=>{
         const over=Math.max(0,had+q-free)-Math.max(0,had-free);
         if(over)toast(`${over} invitații peste limită (se taxează)`,4500);
       });break;}
+    case 'docPrint':printDoc();break;
+    case 'closeSale':{const n=realT(ev).length,ap=appr(ev),ln=lastNr(ev);
+      modal(`<div class="card"><h2>Închizi vânzarea?</h2><p class="mut">${esc(ev.name)}</p>
+       <p>Bilete emise: <b>${n}</b>. Numerele neemise <b>${ln<ap?`${pad(ln+1,6)} – ${pad(ap,6)}`:'(niciunul)'}</b> se anulează și intră în procesul-verbal.</p>
+       <p class="note" style="color:var(--bad)">După închidere nu se mai pot emite bilete la acest eveniment (nici la casă, nici online). Poarta merge în continuare. Redeschiderea o poate face doar administratorul VreauBilet.</p>
+       <div class="acts" style="justify-content:flex-start"><button class="btn gold" id="closeYes">Da, închide vânzarea</button><button class="btn alt" data-close>Renunță</button></div></div>`);break;}
+    case 'closeYes':await busy(b,async()=>{const r=await sb.from('vb_events').update({closed_at:new Date().toISOString()}).eq('id',ev.id).select('closed_at').single();if(r.error)throw r.error;ev.closed=r.data.closed_at;close();render();toast('Vânzarea e închisă. Poți face procesul-verbal.',4000)});break;
     case 'instBtn':doInstall();break;
     case 'camBtn':if(cam.stream)stopCam();else{const g=$('gate');if(g){g.className='gate';g.innerHTML=''}startCam()}break;
     case 'gCheck':check($('gEv').value,$('gCode').value.trim());break;
     case 'cSave':{
       const name=$('cName').value.trim()||D.club.name,cui=$('cCui').value.trim();
-      const upd={name,cui};const used=D.events.some(x=>x.tickets.length);
+      const tx=$('cTax').value.trim();const upd={name,cui,address:$('cAddr').value.trim(),town:$('cTown').value.trim(),rep:$('cRep').value.trim(),tax_rate:tx===''?null:Math.max(0,Math.min(100,+tx.replace(',','.')||0))};const used=D.events.some(x=>x.tickets.length);
       if(!used){const p=$('cSer').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(p.length>=2)upd.prefix=p}
       await busy(b,async()=>{const r=await sb.from('vb_clubs').update(upd).eq('id',D.club.id);if(r.error)throw r.error;Object.assign(D.club,upd);render();toast('Salvat')});break;}
     case 'stSave':{
@@ -694,6 +901,7 @@ document.addEventListener('click',async e=>{
   }
 });
 document.addEventListener('change',async e=>{
+  if(e.target.id==='decM'){decM=e.target.value;render();return}
   if(e.target.id==='gFile'&&e.target.files[0]){
     const txt=await decodeFile(e.target.files[0]).catch(()=>null);e.target.value='';
     if(!txt){const g=$('gate');g.className='gate show bad';g.innerHTML='<h2>NU SE CITEȘTE</h2><p>Mai fă o poză, mai aproape, sau tastează codul.</p>';return}

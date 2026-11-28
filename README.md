@@ -26,3 +26,9 @@ Parte din aplicatii-utile.ro · ASE FOOTBALL MANAGEMENT SRL
 - Activare club (după contract): tabelul `vb_clubs`, coloana `status` → `activ`. Biletele demo ale clubului se șterg singure, iar numerotarea reală pornește de la 1. Dezactivare (ex. neplată): `status` → `demo`.
 - Orice club nou pornește în `demo`: bilete de test „DEMO – NEVALABIL”, fără numerotare fiscală, maximum 30 pe eveniment.
 - Deblocare capacitate: tabelul `vb_venues`, coloana `locked` → false, schimbi `capacity`, apoi `locked` → true.
+
+## Documente pentru primărie (03_vreaubilet_primarie.sql)
+Rulează `supabase/03_vreaubilet_primarie.sql` în SQL Editor (după 01 și 02; se poate rula de mai multe ori).
+- Eveniment: locuri aprobate (plaja 000001 – N), viza primăriei, închiderea vânzării.
+- Club: sediu, localitate, reprezentant, cota impozitului (opțional).
+- Redeschiderea vânzării (doar admin): `update public.vb_events set closed_at = null where id = ...;`
