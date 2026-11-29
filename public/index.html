@@ -327,13 +327,20 @@ V.setup=()=>{
 
 V.evenimente=()=>{
   if(openEv){const ev=D.events.find(e=>e.id===openEv);if(ev)return evDetail(ev)}
-  const list=D.events.map(ev=>{
+  const today=new Date().toISOString().slice(0,10);
+  const isArch=ev=>!!ev.closed||(!!ev.date&&ev.date<today);
+  const act=D.events.filter(e=>!isArch(e)).sort((a,b)=>(a.date||'9').localeCompare(b.date||'9'));
+  const arch=D.events.filter(isArch).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const item=ev=>{
     const total=ev.cats.reduce((s,c)=>s+c.qty,0)||1,n=sold(ev).length;
     return `<div class="ev"><div><b>${esc(ev.name)}</b><div class="mut">${esc(fmtDate(ev.date))} · ${esc(ev.time)} · Seria ${esc(D.club.prefix+ev.code)}</div>
       <div class="meter" style="width:220px;max-width:100%"><i style="width:${Math.min(100,n/total*100)}%"></i></div>
       <div class="mut">${n} din ${total} bilete · ${invites(ev).length} invitații</div></div>
-      <button class="btn sm" data-open="${esc(ev.id)}">Deschide</button></div>`}).join('')||'<p class="mut">Niciun eveniment încă. Apasă „Eveniment nou”.</p>';
-  return offBar()+demoBar()+blockBar()+`<div class="card"><h2>Evenimente</h2>${list}${isBlocked()?'':'<button class="btn gold" id="newEv">+ Eveniment nou</button>'}</div>
+      ${ev.closed?'<span class="pill">vânzare închisă</span> ':''}<button class="btn sm" data-open="${esc(ev.id)}">Deschide</button></div>`};
+  const list=act.map(item).join('')||`<p class="mut">${arch.length?'Niciun eveniment programat. Apasă „Eveniment nou”.':'Niciun eveniment încă. Apasă „Eveniment nou”.'}</p>`;
+  const archCard=arch.length?`<div class="card"><details><summary style="cursor:pointer;font-weight:700;font-size:18px">Arhivă (${arch.length})</summary>
+   <p class="note">Evenimentele trecute sau cu vânzarea închisă. Le deschizi oricând pentru procesul-verbal, raport și desfășurător.</p>${arch.map(item).join('')}</details></div>`:'';
+  return offBar()+demoBar()+blockBar()+`<div class="card"><h2>Evenimente</h2>${list}${isBlocked()?'':'<button class="btn gold" id="newEv">+ Eveniment nou</button>'}</div>${archCard}
    <div class="card"><h2>Vânzare online</h2>
    <p class="mut">Pagina clubului pentru Facebook (<b>vreaubilet.aplicatii-utile.ro/${esc(D.club.slug||'')}</b>) pornește după configurarea plăților cu cardul, în etapa următoare.</p></div>`;
 };
@@ -341,7 +348,7 @@ V.evenimente=()=>{
 function docsCard(ev){
   const n=realT(ev).length,ap=appr(ev),ln=lastNr(ev),ser=D.club.prefix+ev.code;
   return `<div class="card"><h2>Documente pentru primărie</h2>
-   <p class="mut">Seria <b>${esc(ser)}</b>, plaja <b>000001 – ${pad(ap,6)}</b>${ev.approved?'':' (nesetată: pune locurile aprobate din „Editează”)'}. Emise până acum: ${n}${n?` (ultimul nr. ${pad(ln,6)})`:''}.${ev.viza?` Viza primăriei: ${esc(ev.viza)}.`:''}</p>
+   <p class="mut">Seria <b>${esc(ser)}</b>, plaja <b>000001 – ${pad(ap,6)}</b>${ev.approved?'':' (nesetată: pune locurile aprobate din „Editează evenimentul”)'}. Emise până acum: ${n}${n?` (ultimul nr. ${pad(ln,6)})`:''}.${ev.viza?` Viza primăriei: ${esc(ev.viza)}.`:''}</p>
    ${isDemo()?`<p class="note">În modul Demo documentele se pot vedea, dar sunt marcate „DEMO”.</p>`:''}
    <h3>1. Înainte de vânzare</h3>
    <button class="btn alt" data-doc="cerere">Cerere de înregistrare / vizare</button>
@@ -374,7 +381,8 @@ function evDetail(ev){
    <div class="stat"><b>${inv} / ${free}</b><span>invitații gratuite folosite</span></div>
    <div class="stat"><b>${entered}</b><span>au intrat</span></div></div>
    <div class="scroll"><table><thead><tr><th>Tribună / categorie</th><th class="n">Preț</th><th class="n">Emise</th><th class="n">Încasări</th></tr></thead><tbody>${rows}</tbody></table></div>
-   <button class="btn alt" id="editCats">Editează tribunele și prețurile</button>
+   ${ev.closed?'':'<button class="btn alt" id="editCats">Editează evenimentul</button>'}
+   ${realT(ev).length?'':'<button class="btn x" id="delEv" style="margin-top:12px">Șterge evenimentul</button>'}
    <button class="btn alt" data-desf="${esc(ev.id)}">Desfășurător</button></div>
   <div class="card"><h2>Invitații</h2>
    <p class="mut">Limita gratuită la acest eveniment: <b>${free}</b> (calculată din ${appr(ev).toLocaleString('ro-RO')} locuri aprobate). Peste limită, fiecare invitație se taxează ca un bilet.</p>
@@ -905,10 +913,25 @@ document.addEventListener('click',async e=>{
         D.events.push({id:r.data.id,name,date:r.data.ev_date,time:r.data.ev_time||'',code,next:1,cats,approved:ap,viza:'',closed:null,tickets:[]});
         close();openEv=r.data.id;view='evenimente';render();toast('Eveniment creat');
       });break;}
-    case 'editCats':if(ev.closed){toast('Vânzarea e închisă: tribunele nu se mai modifică.');break}modal(catForm('Tribune, prețuri și locuri aprobate','cEdit',ev.cats,apprField(ev.approved||suggestAppr(),ev.viza)));break;
+    case 'editCats':{if(ev.closed){toast('Vânzarea e închisă: evenimentul nu se mai modifică.');break}
+      const has=realT(ev).length>0;
+      modal(catForm('Editează evenimentul','cEdit',ev.cats,`${has?`<p class="note" style="color:var(--bad)">Sunt deja ${realT(ev).length} bilete emise. Dacă schimbi data sau ora, biletele deja tipărite rămân cu data veche (anunță spectatorii, ex. la meci amânat).</p>`:''}
+       <label for="nName">Nume</label><input id="nName" value="${esc(ev.name)}">
+       ${has?`<p class="note">Cod eveniment: <b>${esc(ev.code)}</b> (seria ${esc(D.club.prefix+ev.code)}, blocat după primul bilet).</p>`:`<label for="nCode">Cod eveniment (intră în seria biletelor)</label><input id="nCode" maxlength="4" value="${esc(ev.code)}">`}
+       <div class="row"><div><label for="nDate">Data</label><input id="nDate" type="date" value="${esc(ev.date||'')}"></div><div><label for="nTime">Ora</label><input id="nTime" type="time" value="${esc(ev.time||'')}"></div></div>
+       ${apprField(ev.approved||suggestAppr(),ev.viza)}`));break;}
+    case 'delEv':modal(`<div class="card"><h2>Ștergi evenimentul?</h2><p class="mut">${esc(ev.name)}</p><p>Nu are bilete reale emise${demoT(ev).length?`; cele ${demoT(ev).length} bilete de test se șterg și ele`:''}. Ștergerea nu se poate anula.</p>
+      <div class="acts" style="justify-content:flex-start"><button class="btn" id="delYes" style="background:var(--bad)">Da, șterge</button><button class="btn alt" data-close>Renunță</button></div></div>`);break;
+    case 'delYes':await busy(b,async()=>{const r=await sb.rpc('vb_delete_event',{p_event:ev.id});if(r.error)throw r.error;D.events=D.events.filter(x=>x.id!==ev.id);openEv=null;close();render();toast('Eveniment șters')});break;
     case 'cEdit':{
       const cats=readCats($('nCats')),ap=readAppr(),viza=$('nViza').value.trim(),err=validCats(cats,ev,ap);if(err)return $('nErr').textContent=err;
-      await busy(b,async()=>{const r=await sb.from('vb_events').update({cats,approved_seats:ap,viza}).eq('id',ev.id);if(r.error)throw r.error;ev.cats=cats;ev.approved=ap;ev.viza=viza;close();render();toast('Salvat')});break;}
+      const name=$('nName').value.trim(),date=$('nDate').value||null,time=$('nTime').value;
+      if(!name)return $('nErr').textContent='Scrie numele evenimentului.';
+      let code=ev.code;if($('nCode')){code=$('nCode').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+        if(!code)return $('nErr').textContent='Pune un cod pentru eveniment.';
+        if(D.events.some(x=>x.code===code&&x.id!==ev.id))return $('nErr').textContent=`Codul ${code} e deja folosit la alt eveniment.`;}
+      await busy(b,async()=>{const r=await sb.from('vb_events').update({cats,approved_seats:ap,viza,name,ev_date:date,ev_time:time,code}).eq('id',ev.id);if(r.error)throw r.error;
+        Object.assign(ev,{cats,approved:ap,viza,name,date,time,code});close();render();toast('Salvat')});break;}
     case 'sell':{
       const c=catOf(ev,$('sCat').value);if(!c)break;
       const q=Math.max(1,Math.min(20,Math.floor(+$('sQty').value||1))),em=$('sEmail').value.trim();
