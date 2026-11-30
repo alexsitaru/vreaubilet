@@ -1,6 +1,6 @@
 // VreauBilet – deschide plata cu cardul a taxei de emitere pentru o lună încheiată.
 // Plată unică, pornită de club, fără card salvat. Cheia: secretul VB_STRIPE_SECRET_KEY
-// (contul Stripe „VreauBilet”, separat de „Aplicații Utile”).
+// (contul Stripe „VreauBilet”, separat de „Aplicații Utile”). Autentificarea o face funcția (getUser).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const KEY = Deno.env.get("VB_STRIPE_SECRET_KEY") ?? "";
