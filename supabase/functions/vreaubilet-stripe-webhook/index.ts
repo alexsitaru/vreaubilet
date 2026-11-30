@@ -2,10 +2,10 @@
 // marchează luna ca plătită. Stripe → Webhooks: adresa
 //   https://ukyrcbgwecsgnkuheidz.supabase.co/functions/v1/vreaubilet-stripe-webhook
 // evenimentele checkout.session.completed și checkout.session.async_payment_succeeded.
-// Secrete: VB_STRIPE_WEBHOOK_SECRET (și opțional VB_STRIPE_WEBHOOK_SECRET_TEST).
+// Secretul: din vb_private (k='vb_whsec', pus de vreaubilet-stripe-setup) sau din VB_STRIPE_WEBHOOK_SECRET.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
-const SECRETS = [Deno.env.get("VB_STRIPE_WEBHOOK_SECRET"), Deno.env.get("VB_STRIPE_WEBHOOK_SECRET_TEST")].filter(Boolean) as string[];
+const ENV_SECRETS = [Deno.env.get("VB_STRIPE_WEBHOOK_SECRET"), Deno.env.get("VB_STRIPE_WEBHOOK_SECRET_TEST")].filter(Boolean) as string[];
 const RESEND_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -22,6 +22,9 @@ async function verify(payload: string, header: string, secret: string): Promise<
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("ok");
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  const { data: priv } = await sb.from("vb_private").select("v").eq("k", "vb_whsec").maybeSingle();
+  const SECRETS = [...ENV_SECRETS, ...(priv?.v ? [priv.v] : [])];
   if (!SECRETS.length) return new Response("Plățile nu sunt pornite", { status: 503 });
   const payload = await req.text();
   const sig = req.headers.get("stripe-signature") ?? "";
@@ -38,7 +41,6 @@ Deno.serve(async (req) => {
   if (md.app !== "vreaubilet" || !md.club_id || !/^\d{4}-\d{2}$/.test(md.month ?? "")) return new Response("fără date VreauBilet");
   if ((s.currency ?? "").toLowerCase() !== "ron") return new Response("monedă neașteptată", { status: 400 });
 
-  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   const { data: m } = await sb.rpc("vb_club_month", { p_club: md.club_id, p_month: md.month });
   const expected = Math.round(Number(m?.[0]?.taxa ?? 0) * 100);
   if (s.amount_total < expected) console.error("Sumă mai mică decât calculul", s.id, s.amount_total, expected);
