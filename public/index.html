@@ -516,6 +516,10 @@ V.club=()=>{
    <button class="btn" id="stSave">Salvează stadionul</button></div>
   <div class="card"><h2>Casa de bilete</h2>
    <p class="mut">Imprimanta: termică Bluetooth, rolă de 80 mm, conectată la tableta de la casă.</p></div>
+  <div class="card"><h2>Copia de siguranță a clubului</h2>
+   <p class="mut">Descarci într-un singur fișier Excel toate datele clubului: evenimentele, fiecare bilet (serie, număr, număr general, tribună, preț, tip, ora emiterii, intrarea la poartă) și plățile. Îl păstrezi pe Drive-ul clubului sau pe calculator.</p>
+   <button class="btn alt" id="exportAll">⬇ Descarcă toate datele (Excel)</button>
+   <p class="note">Recomandăm o descărcare după fiecare lună, odată cu decontul la primărie.</p></div>
   ${guideCard()}
   <div class="card"><h2>Cont</h2><p class="mut">${esc(user&&user.email)}</p><button class="btn alt" id="logout">Ieși din cont</button></div>`;
 };
@@ -804,6 +808,26 @@ V.bilet=()=>{
    <div class="card"><p class="mut">La intrare arăți acest ecran: se scanează codul QR sau spui codul de 6 cifre.</p>
    <button class="btn gold wide" id="pubPdf">Descarcă biletul (PDF)</button></div>`;
 };
+/* ---------- copia de siguranță (Excel) ---------- */
+function loadScript(src){return new Promise((ok,ko)=>{if(document.querySelector(`script[src="${src}"]`)&&window.XLSX)return ok();const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>ko(new Error('Fișierul Excel nu se poate genera fără internet.'));document.head.appendChild(e)})}
+async function exportAll(){
+  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+  const C=D.club,dt=s=>s?new Date(s).toLocaleString('ro-RO'):'';
+  let pay=[];try{const r=await sb.from('vb_payments').select('*').order('month');pay=r.data||[]}catch(e){}
+  const evs=D.events.slice().sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+  const sh={
+    'Club':[['Club',C.name],['CUI',C.cui],['Sediul',C.address||''],['Localitatea',C.town||''],['Reprezentant',C.rep||''],['Prefix serie',C.prefix],['Stadion',D.stadium.name],['Capacitate',D.stadium.cap],['Generat la',dt(new Date().toISOString())]],
+    'Evenimente':[['Cod','Seria','Eveniment','Data','Ora','Locuri aprobate','Viza primăriei','Vânzare închisă','Bilete emise','Vândute','Gratuite','Anulate','Încasări (lei)','Intrați']]
+      .concat(evs.map(ev=>{const r=realT(ev),sd=r.filter(t=>t.kind==='casa'||t.kind==='online');return [ev.code,C.prefix+ev.code,ev.name,ev.date||'',ev.time||'',appr(ev),ev.viza||'',dt(ev.closed),r.length,sd.length,r.filter(t=>t.kind==='invitatie').length,r.filter(t=>t.kind==='anulat').length,sd.reduce((a,t)=>a+t.price,0),r.filter(t=>t.used).length]})),
+    'Bilete':[['Eveniment','Data eveniment','Seria','Nr.','Nr. general','Tribună','Tip','Preț (lei)','Cumpărător','E-mail','Emis la','Intrat la']]
+      .concat(evs.flatMap(ev=>realT(ev).slice().sort((a,b)=>a.nr-b.nr).map(t=>[ev.name,ev.date||'',t.serie,t.nr,t.gen,t.kind==='invitatie'?'—':t.catName,t.kind==='invitatie'?'Gratuit':kindLbl[t.kind],(t.kind==='casa'||t.kind==='online')?t.price:0,t.buyer,t.email,dt(t.at),dt(t.used)]))),
+    'Plăți VreauBilet':[['Luna','Bilete taxabile','Sumă (lei)','Mod','Plătit la','Factura']].concat(pay.map(p=>[p.month,p.tickets,+p.amount,p.method==='card'?'card':'transfer',dt(p.paid_at),p.invoice_number?p.invoice_series+' '+p.invoice_number:'']))
+  };
+  const wb=XLSX.utils.book_new();
+  for(const [n,rows] of Object.entries(sh)){const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map((_,i)=>({wch:Math.min(40,Math.max(10,...rows.slice(0,200).map(r=>String(r[i]??'').length+2)))}));XLSX.utils.book_append_sheet(wb,ws,n)}
+  const slug=(C.prefix||'club').toLowerCase(),zi=new Date().toISOString().slice(0,10);
+  XLSX.writeFile(wb,`vreaubilet-${slug}-${zi}.xlsx`);
+}
 /* ---------- bilete pe e-mail ---------- */
 async function sendMail(ev,list,email,quiet){
   let pdf='';try{pdf=(await pdfDoc(ev,list)).output('datauristring')}catch(e){}
@@ -966,6 +990,7 @@ document.addEventListener('click',async e=>{
   switch(b.id){
     case 'aSwitch':authMode=authMode==='login'?'signup':'login';authMsg='';render();break;
     case 'forgot':await doForgot(b);break;
+    case 'exportAll':await busy(b,async()=>{await exportAll();toast('Fișierul Excel s-a descărcat.')});break;
     case 'npSave':{const a=$('np1').value,c=$('np2').value;if(a.length<6)return $('npErr').textContent='Parola trebuie să aibă cel puțin 6 caractere.';if(a!==c)return $('npErr').textContent='Cele două parole nu sunt la fel.';
       await busy(b,async()=>{const r=await sb.auth.updateUser({password:a});if(r.error)throw r.error;close();toast('Parola e schimbată.');if(!D){const s=(await sb.auth.getSession()).data.session;if(s){user=s.user;view='loading';render();await loadAll()}}});break;}
     case 'logout':await sb.auth.signOut();D=null;user=null;openEv=null;view='login';authMode='login';render();break;
