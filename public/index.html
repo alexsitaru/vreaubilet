@@ -274,6 +274,7 @@ async function loadAll(){
      stadium:v.data?{id:v.data.id,name:v.data.name,cap:v.data.capacity,locked:v.data.locked,sectors:v.data.sectors||[]}:{id:null,name:'',cap:0,locked:false,sectors:[]},
      events:evs.map(e=>({id:e.id,name:e.name,date:e.ev_date,time:e.ev_time||'',code:e.code,next:e.nr_next,cats:e.cats||[],approved:e.approved_seats||null,viza:e.viza||'',closed:e.closed_at||null,tickets:byEv[e.id]||[]}))};
   try{const a=await sb.rpc('vb_is_admin');D.admin=!a.error&&a.data===true}catch(e){D.admin=false}
+  await loadDues();
   if(view==='loading'||view==='login'||view==='setup')view='evenimente';
   render();
 }
@@ -302,7 +303,7 @@ V.login=()=>`<div class="card" style="max-width:460px;margin:20px auto">
    <button class="btn gold wide" id="aGo" type="submit">${authMode==='login'?'Intră în cont':'Fă-mi cont'}</button>
   </form>
   <button class="btn alt wide" id="aSwitch">${authMode==='login'?'N-am cont: fă-mi cont nou':'Am deja cont: intră'}</button>
-  <p class="note">Ai uitat parola? Scrie-ne și o resetăm noi.</p>
+  ${authMode==='login'?'<button class="btn alt wide" id="forgot" type="button">Am uitat parola</button>':''}
   <a class="btn alt wide" href="/VreauBilet-prezentare.pdf" download="VreauBilet-prezentare.pdf" style="text-decoration:none;display:block;text-align:center;box-sizing:border-box">📄 Descarcă prezentarea (PDF)</a></div>`;
 
 V.setup=()=>{
@@ -340,7 +341,7 @@ V.evenimente=()=>{
   const list=act.map(item).join('')||`<p class="mut">${arch.length?'Niciun eveniment programat. Apasă „Eveniment nou”.':'Niciun eveniment încă. Apasă „Eveniment nou”.'}</p>`;
   const archCard=arch.length?`<div class="card"><details><summary style="cursor:pointer;font-weight:700;font-size:18px">Arhivă (${arch.length})</summary>
    <p class="note">Evenimentele trecute sau cu vânzarea închisă. Le deschizi oricând pentru procesul-verbal, raport și desfășurător.</p>${arch.map(item).join('')}</details></div>`:'';
-  return offBar()+demoBar()+blockBar()+`<div class="card"><h2>Evenimente</h2>${list}${isBlocked()?'':'<button class="btn gold" id="newEv">+ Eveniment nou</button>'}</div>${archCard}
+  return offBar()+demoBar()+blockBar()+duesBar()+`<div class="card"><h2>Evenimente</h2>${list}${isBlocked()?'':'<button class="btn gold" id="newEv">+ Eveniment nou</button>'}</div>${archCard}
    <div class="card"><h2>Vânzare online</h2>
    <p class="mut">Pagina clubului pentru Facebook (<b>vreaubilet.aplicatii-utile.ro/${esc(D.club.slug||'')}</b>) pornește după configurarea plăților cu cardul, în etapa următoare.</p></div>`;
 };
@@ -427,8 +428,23 @@ V.raport=()=>{
    <div class="stat"><b>${n>=500?'0,50 lei':'1 leu'}</b><span>taxa pe bilet acum</span></div></div>
    <div class="scroll"><table><thead><tr><th>Eveniment</th><th class="n">Casă</th><th class="n">Online</th><th class="n">Gratuite</th><th class="n">Peste limită</th></tr></thead><tbody>${per.join('')||'<tr><td colspan="5" class="mut">Niciun bilet luna aceasta.</td></tr>'}</tbody></table></div>
    <p class="note">Primele 500 de bilete din lună × 1 leu, restul × 0,50 lei. Pe factura lunară: biletele de la casă (${cash}) și invitațiile peste limită (${over}).</p></div>
+  ${duesCard()}
   ${decontCard()}`;
 };
+const lunaRo=m=>new Date(m+'-15').toLocaleDateString('ro-RO',{month:'long',year:'numeric'});
+async function loadDues(){try{const r=await sb.rpc('vb_my_dues');D.dues=r.error?[]:(r.data||[])}catch(e){D.dues=[]}}
+const unpaid=()=>(D&&D.dues||[]).filter(d=>d.incheiata&&!d.platit&&+d.taxa>0);
+function duesCard(){
+  const rows=(D.dues||[]).filter(d=>d.incheiata);
+  if(!rows.length)return '';
+  return `<div class="card"><h2>Plata taxei de emitere</h2>
+   <div class="scroll"><table><thead><tr><th>Luna</th><th class="n">Bilete</th><th class="n">Sumă</th><th></th></tr></thead><tbody>
+   ${rows.map(d=>`<tr><td>${esc(lunaRo(d.month))}</td><td class="n">${d.taxabile}</td><td class="n"><b>${lei(+d.taxa)}</b></td><td>${d.platit?`<span class="pill">plătită ✓</span><div class="mut" style="font-size:12px">${d.method==='card'?'cu cardul':'prin transfer'}, ${esc(new Date(d.paid_at).toLocaleDateString('ro-RO'))}</div>`:`<button class="btn sm gold" style="margin:0" data-pay="${esc(d.month)}">Plătește cu cardul</button>`}</td></tr>`).join('')}
+   </tbody></table></div>
+   <p class="note">Plata cu cardul e o plată unică, pornită de tine: cardul nu se salvează și nu se trage nimic automat. Primești confirmarea pe e-mail și factura. Poți plăti și prin transfer bancar, pe factura primită; atunci luna apare ca plătită după ce vedem banii. Termen: <b>15 ale lunii următoare</b>.</p></div>`;
+}
+const duesBar=()=>{const u=unpaid();if(!u.length)return '';const t=u.reduce((a,d)=>a+ +d.taxa,0);
+  return `<div class="offbar off"><span>De plată: taxa de emitere pentru ${u.map(d=>esc(lunaRo(d.month))).join(', ')} – <b>${lei(t)}</b>. <button class="btn sm gold" style="margin:6px 0 0" data-pay="${esc(u[u.length-1].month)}">Plătește cu cardul</button> <button class="btn sm alt" style="margin:6px 0 0" data-v="raport">Detalii</button></span></div>`};
 const GUIDE=[
  ['Lege și impozitul pe spectacole',[
   ['https://legislatie.just.ro/Public/DetaliiDocumentAfis/194296','Codul fiscal (Legea 227/2015)','Art. 481–483: impozitul pe spectacole, înregistrarea biletelor, plata până pe 10'],
@@ -518,9 +534,10 @@ V.admin=()=>{
    <label for="admM">Luna</label><select id="admM">${months.map(m=>`<option value="${m}"${m===adm.month?' selected':''}>${ml(m)}</option>`).join('')}</select>
    ${adm.err?`<p class="note" style="color:var(--bad)">${esc(adm.err)}</p>`:''}
    <div class="stats"><div class="stat"><b>${active.length}</b><span>cluburi de facturat</span></div><div class="stat"><b>${tb}</b><span>bilete taxabile</span></div><div class="stat"><b>${lei(tot)}</b><span>total taxă de emitere</span></div></div>
-   <div class="scroll"><table><thead><tr><th>Club</th><th class="n">Casă</th><th class="n">Online</th><th class="n">Gratuite</th><th class="n">Peste limită</th><th class="n">Taxabile</th><th class="n">Taxă</th><th>Status</th></tr></thead><tbody>
+   <div class="scroll"><table><thead><tr><th>Club</th><th class="n">Casă</th><th class="n">Online</th><th class="n">Gratuite</th><th class="n">Peste limită</th><th class="n">Taxabile</th><th class="n">Taxă</th><th>Plată</th><th>Status</th></tr></thead><tbody>
    ${r.map(x=>`<tr><td><b>${esc(x.club)}</b><div class="mut">CUI ${esc(x.cui)} · ${esc(x.email||'')}</div></td><td class="n">${x.casa}</td><td class="n">${x.online}</td><td class="n">${x.gratuite}</td><td class="n">${x.peste_limita}</td><td class="n"><b>${x.taxabile}</b></td><td class="n"><b>${lei(x.taxa)}</b></td>
-     <td><span class="pill">${stLbl[x.status]||esc(x.status)}</span><div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">${['activ','demo','blocat'].filter(s=>s!==x.status).map(s=>`<button class="btn sm alt" style="margin:0" data-st="${s}" data-club="${esc(x.club_id)}">${s==='activ'?'Activează':s==='demo'?'Pe demo':'Blochează'}</button>`).join('')}</div></td></tr>`).join('')||'<tr><td colspan="8" class="mut">Niciun club.</td></tr>'}
+     <td>${x.platit?`<span class="pill">plătit ${x.metoda==="card"?"card":"transfer"}</span>${x.metoda==="transfer"?`<div><button class="btn sm alt" style="margin:6px 0 0" data-paid="0" data-club="${esc(x.club_id)}">Anulează</button></div>`:""}`:(+x.taxa>0?`<span class="mut">neplătit</span><div><button class="btn sm alt" style="margin:6px 0 0" data-paid="1" data-club="${esc(x.club_id)}">Plătit prin transfer</button></div>`:"—")}</td>
+     <td><span class="pill">${stLbl[x.status]||esc(x.status)}</span><div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">${['activ','demo','blocat'].filter(s=>s!==x.status).map(s=>`<button class="btn sm alt" style="margin:0" data-st="${s}" data-club="${esc(x.club_id)}">${s==='activ'?'Activează':s==='demo'?'Pe demo':'Blochează'}</button>`).join('')}</div></td></tr>`).join('')||'<tr><td colspan="9" class="mut">Niciun club.</td></tr>'}
    </tbody></table></div>
    <p class="note">Taxa: primele 500 de bilete din lună × 1 leu, restul × 0,50 lei, pe fiecare club. Taxabile = vândute la casă + online + invitații peste limita gratuită, emise în luna aleasă. Factura se emite din Oblio. <b>Blochează</b>: clubul nu mai poate crea evenimente noi, dar evenimentele existente și poarta merg. <b>Pe demo</b>: biletele noi devin de test (nu folosi în timpul sezonului).</p></div>`;
 };
@@ -849,15 +866,29 @@ async function doInstall(){
 showInst();
 
 /* ---------- autentificare ---------- */
+async function doForgot(btn){
+  const em=$('aEmail').value.trim();
+  if(!okEmail(em)){$('aMsg').style.color='var(--bad)';$('aMsg').textContent='Scrie mai sus e-mailul contului, apoi apasă din nou „Am uitat parola”.';return}
+  await busy(btn,async()=>{const r=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+'/'});
+    if(r.error){$('aMsg').style.color='var(--bad)';$('aMsg').textContent=errRo(r.error);return}
+    $('aMsg').style.color='var(--ink)';$('aMsg').textContent='Ți-am trimis un e-mail cu un link pentru parolă nouă. Deschide-l pe acest telefon.'});
+}
+function newPassForm(){
+  modal(`<div class="card"><h2>Parolă nouă</h2><label for="np1">Parola nouă</label><input id="np1" type="password" autocomplete="new-password" placeholder="cel puțin 6 caractere">
+   <label for="np2">Scrie-o încă o dată</label><input id="np2" type="password" autocomplete="new-password">
+   <p class="note" id="npErr" style="color:var(--bad)"></p>
+   <div class="acts" style="justify-content:flex-start"><button class="btn gold" id="npSave">Salvează parola</button></div></div>`);
+}
+
 async function doAuth(btn){
   const em=$('aEmail').value.trim(),pw=$('aPass').value;
   if(!okEmail(em)){$('aMsg').textContent='Scrie un e-mail corect.';return}
   if(pw.length<6){$('aMsg').textContent='Parola trebuie să aibă cel puțin 6 caractere.';return}
   $('aMsg').textContent='';
   await busy(btn,async()=>{
-    const r=authMode==='login'?await sb.auth.signInWithPassword({email:em,password:pw}):await sb.auth.signUp({email:em,password:pw});
+    const r=authMode==='login'?await sb.auth.signInWithPassword({email:em,password:pw}):await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:location.origin+'/'}});
     if(r.error){$('aMsg').textContent=errRo(r.error);return}
-    if(!r.data.session){$('aMsg').textContent='Contul e creat. Confirmă adresa din e-mailul primit, apoi intră în cont.';authMode='login';return}
+    if(!r.data.session){authMode='login';authMsg='';render();$('aEmail').value=em;$('aMsg').style.color='var(--ink)';$('aMsg').textContent='Contul e creat. Ți-am trimis un e-mail: apasă linkul de confirmare din el, apoi intră în cont aici.';return}
     user=r.data.session.user;view='loading';render();await loadAll();
   });
 }
@@ -866,10 +897,16 @@ async function doAuth(btn){
 document.addEventListener('submit',e=>{if(e.target.id==='authForm'){e.preventDefault();doAuth($('aGo'))}});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b||(b.type==='submit'&&b.form))return;
+  if(b.dataset.paid){const cl=b.dataset.club,on=b.dataset.paid==='1',row=(adm.rows||[]).find(x=>x.club_id===cl);
+    if(!on&&!confirm('Anulezi marcajul de plată?'))return;
+    await busy(b,async()=>{const r=await sb.rpc('vb_admin_mark_paid',{p_club:cl,p_month:adm.month,p_paid:on});if(r.error)throw r.error;adm.rows=null;if(D.club.id===cl)await loadDues();render();toast(on?'Marcat ca plătit':'Marcaj anulat')});return}
+  if(b.dataset.pay){await busy(b,async()=>{const r=await sb.functions.invoke('vreaubilet-plata',{body:{month:b.dataset.pay,return_url:location.origin}});
+    let msg='';if(r.error){try{msg=(await r.error.context.json()).error}catch(e){msg='Nu s-a putut deschide plata. Încearcă din nou.'}throw new Error(msg)}
+    if(r.data&&r.data.url)location.href=r.data.url;else throw new Error((r.data&&r.data.error)||'Nu s-a putut deschide plata.')});return}
   if(b.dataset.st){const st=b.dataset.st,cl=b.dataset.club,row=(adm.rows||[]).find(x=>x.club_id===cl);
     if(st!=='activ'&&!confirm(`${st==='blocat'?'Blochezi':'Treci pe demo'} clubul „${row?row.club:''}”?`))return;
     await busy(b,async()=>{const r=await sb.rpc('vb_admin_set_status',{p_club:cl,p_status:st});if(r.error)throw r.error;if(row)row.status=st;if(D.club.id===cl)D.club.status=st;render();toast('Status: '+stLbl[st])});return}
-  if(b.dataset.v){if(b.dataset.v==='admin'){adm.rows=null;adm.err=''}view=b.dataset.v;if(view!=='evenimente')openEv=openEv;render();return}
+  if(b.dataset.v){if(b.dataset.v==='admin'){adm.rows=null;adm.err=''}if(b.dataset.v==='raport'&&D){loadDues().then(()=>{if(view==='raport')render()})}openEv=b.dataset.v==='evenimente'?openEv:openEv;view=b.dataset.v;if(view!=='evenimente')openEv=openEv;render();return}
   if(b.dataset.open){openEv=b.dataset.open;render();return}
   if(b.dataset.desf){desf(D.events.find(x=>x.id===b.dataset.desf));return}
   if(b.dataset.csv){csv(D.events.find(x=>x.id===b.dataset.csv));return}
@@ -883,6 +920,9 @@ document.addEventListener('click',async e=>{
     if(f)showDoc(f(ev||null),`${nm} ${ev?D.club.prefix+ev.code:''}`.trim());return}
   switch(b.id){
     case 'aSwitch':authMode=authMode==='login'?'signup':'login';authMsg='';render();break;
+    case 'forgot':await doForgot(b);break;
+    case 'npSave':{const a=$('np1').value,c=$('np2').value;if(a.length<6)return $('npErr').textContent='Parola trebuie să aibă cel puțin 6 caractere.';if(a!==c)return $('npErr').textContent='Cele două parole nu sunt la fel.';
+      await busy(b,async()=>{const r=await sb.auth.updateUser({password:a});if(r.error)throw r.error;close();toast('Parola e schimbată.');if(!D){const s=(await sb.auth.getSession()).data.session;if(s){user=s.user;view='loading';render();await loadAll()}}});break;}
     case 'logout':await sb.auth.signOut();D=null;user=null;openEv=null;view='login';authMode='login';render();break;
     case 'addSec':$('secs').insertAdjacentHTML('beforeend',lineSec('',''));break;
     case 'addCat':$('nCats').insertAdjacentHTML('beforeend',lineCat('','','',''));break;
@@ -996,10 +1036,16 @@ window.addEventListener('online',()=>{if(D)render()});
   render();
   if(!window.supabase||!window.supabase.createClient){$('main').innerHTML='<div class="card"><h2>Fără internet</h2><p class="mut">Aplicația are nevoie de internet la pornire. Încearcă din nou când ai semnal.</p></div>';return}
   sb=window.supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'vreaubilet-auth'}});
+  sb.auth.onAuthStateChange(ev=>{if(ev==='PASSWORD_RECOVERY')setTimeout(newPassForm,300)});
   let session=null;try{session=(await sb.auth.getSession()).data.session}catch(e){}
   if(!session){view='login';render();return}
   user=session.user;
   try{await loadAll()}catch(e){view='login';authMsg=errRo(e);render()}
+  const qp=new URLSearchParams(location.search);
+  if(qp.get('plata')){const ok=qp.get('plata')==='ok';history.replaceState(null,'',location.pathname);
+    if(ok){toast('Mulțumim! Plata a fost primită. Confirmarea vine pe e-mail.',5000);view='raport';render();
+      for(let i=0;i<5;i++){await new Promise(r=>setTimeout(r,2500));await loadDues();render();if(!unpaid().some(d=>d.month===qp.get('luna')))break}}
+    else toast('Plata a fost anulată. Poți încerca oricând din „Raport lunar”.',4000)}
 })();
 try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js').catch(()=>{})}catch(e){}
 }
