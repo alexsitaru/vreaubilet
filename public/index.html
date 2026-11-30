@@ -375,7 +375,7 @@ function evDetail(ev){
    <div class="row"><div><label for="sBuyer">Nume (opțional)</label><input id="sBuyer" placeholder="ex. Popescu Ion"></div>
    <div><label for="sEmail">E-mail, dacă îl dă (opțional)</label><input id="sEmail" type="email" inputmode="email" placeholder="ex. ion@exemplu.ro"></div></div>
    ${ev.closed?`<p class="note" style="color:var(--bad)"><b>Vânzarea e închisă</b> (${esc(fmtDT(ev.closed))}). Nu se mai emit bilete.</p>`:`<button class="btn gold" id="sell">Emite și tipărește</button>`}
-   <p class="note">${isDemo()?`Bilete de test la acest eveniment: ${demoT(ev).length} din ${DEMO_MAX}.`:`Următorul bilet: Seria ${esc(D.club.prefix+ev.code)} nr. ${pad(ev.next,6)}.`} Trimiterea pe e-mail pornește în etapa următoare; acum se salvează adresa.</p></div>
+   <p class="note">${isDemo()?`Bilete de test la acest eveniment: ${demoT(ev).length} din ${DEMO_MAX}.`:`Următorul bilet: Seria ${esc(D.club.prefix+ev.code)} nr. ${pad(ev.next,6)}.`} Dacă pui e-mailul, biletul pleacă automat și pe e-mail (PDF + cod QR).</p></div>
   <div class="card"><h2>${esc(ev.name)}</h2>
    <div class="mut">${esc(fmtDate(ev.date))} · ${esc(ev.time)} · ${esc(D.stadium.name)} (${D.stadium.cap.toLocaleString('ro-RO')} locuri)</div>
    <div class="stats"><div class="stat"><b>${sold(ev).length}</b><span>bilete vândute</span></div>${demoT(ev).length?`<div class="stat"><b>${demoT(ev).length}</b><span>bilete de test (demo)</span></div>`:''}
@@ -585,11 +585,12 @@ async function scanFrame(){
 
 function render(){
   if(view!=='poarta')stopCam();
-  const inApp=!!D&&!['login','setup','loading'].includes(view);
+  const inApp=!!D&&!['login','setup','loading','bilet'].includes(view);
   $('nav').style.display=inApp?'':'none';
   $('navAdmin').style.display=D&&D.admin?'':'none';
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   $('main').innerHTML=V[view]();
+  if(view==='bilet'){const ib=$('instBtn');if(ib)ib.style.display='none'}
 }
 
 /* ---------- desfășurător ---------- */
@@ -746,6 +747,7 @@ function showTickets(ev,list){
    ${list.length>1?`<p style="text-align:center;color:#fff;margin:0 0 6px">+ încă ${list.length-1} bilete</p>`:''}
    <div class="acts"><button class="btn gold" data-print="${esc(ids)}">Tipărește${list.length>1?' toate ('+list.length+')':''}</button>
    <button class="btn" data-pdf="${esc(ids)}" data-ev="${esc(ev.id)}">PDF</button>
+   <button class="btn" data-mail="${esc(ids)}" data-ev="${esc(ev.id)}">✉ E-mail</button>
    <button class="btn alt" style="background:#fff;color:#12201a" data-close>Închide</button></div>`);
 }
 function wrap(cx,text,x,y,maxW,lh){const w=String(text).split(' ');let line='';for(const word of w){const t=line?line+' '+word:word;if(cx.measureText(t).width>maxW&&line){cx.fillText(line,x,y);y+=lh;line=word}else line=t}if(line){cx.fillText(line,x,y);y+=lh}return y}
@@ -772,12 +774,50 @@ function ticketImage(ev,t){
     try{const q=qrcode(0,'M');q.addData(qrText(ev,t));q.make();img.src=q.createDataURL(8,2)}catch(e){res(cv)}
   });
 }
+async function pdfDoc(ev,list){
+  const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'mm',format:[80,120]});
+  for(let i=0;i<list.length;i++){const cv=await ticketImage(ev,list[i]);if(i)doc.addPage([80,120]);doc.addImage(cv.toDataURL('image/jpeg',0.9),'JPEG',0,0,80,120)}
+  return doc;
+}
 async function makePdf(ev,list){
-  try{
-    const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'mm',format:[80,120]});
-    for(let i=0;i<list.length;i++){const cv=await ticketImage(ev,list[i]);if(i)doc.addPage([80,120]);doc.addImage(cv.toDataURL('image/png'),'PNG',0,0,80,120)}
-    doc.save(`bilet-${list[0].serie}-${pad(list[0].nr,6)}.pdf`);
-  }catch(e){toast('PDF-ul nu s-a putut genera.')}
+  try{(await pdfDoc(ev,list)).save(`bilet-${list[0].serie}-${pad(list[0].nr,6)}.pdf`)}catch(e){toast('PDF-ul nu s-a putut genera.')}
+}
+/* ---------- pagina publică a biletului (linkul din e-mail) ---------- */
+let PUB=null;
+async function openPublic(evId,code){
+  view='bilet';PUB={err:'',loading:true};render();
+  try{const r=await sb.rpc('vb_ticket_public',{p_event:evId,p_code:code});if(r.error)throw r.error;
+    if(!r.data){PUB={err:'Biletul nu a fost găsit. Verifică linkul din e-mail.'};render();return}
+    const d=r.data,t=d.t;
+    PUB={ev:{id:d.ev.id,name:d.ev.name,date:d.ev.date,time:d.ev.time||'',tickets:[]},
+      t:{id:t.id,code:t.access_code,serie:t.serie,nr:t.nr,gen:t.gen,cat:'',catName:t.cat_name,price:+t.price,kind:t.kind,demo:t.demo,used:t.used_at,at:t.created_at,buyer:''}};
+    D={club:{name:d.club.name,cui:d.club.cui,address:d.club.address||'',status:'activ'},stadium:{name:d.stadium.name,cap:0},events:[PUB.ev],admin:false,pub:true};
+    render();
+  }catch(e){PUB={err:'Nu s-a putut încărca biletul. Verifică internetul și încearcă din nou.'};render()}
+}
+V.bilet=()=>{
+  if(!PUB||PUB.loading)return `<div class="card"><p class="mut">Se încarcă biletul…</p></div>`;
+  if(PUB.err)return `<div class="card"><h2>Bilet</h2><p class="mut">${esc(PUB.err)}</p></div>`;
+  const {ev,t}=PUB;
+  return `<div class="card" style="background:transparent;box-shadow:none;padding:0">${ticketCard(ev,t)}</div>
+   ${t.used?`<p class="note" style="text-align:center;color:var(--bad)"><b>Biletul a fost deja folosit</b> (${esc(fmtDT(t.used))}).</p>`:''}
+   <div class="card"><p class="mut">La intrare arăți acest ecran: se scanează codul QR sau spui codul de 6 cifre.</p>
+   <button class="btn gold wide" id="pubPdf">Descarcă biletul (PDF)</button></div>`;
+};
+/* ---------- bilete pe e-mail ---------- */
+async function sendMail(ev,list,email,quiet){
+  let pdf='';try{pdf=(await pdfDoc(ev,list)).output('datauristring')}catch(e){}
+  const r=await sb.functions.invoke('vreaubilet-trimite-bilet',{body:{ids:list.map(t=>t.id),email,pdf}});
+  if(r.error){let m='';try{m=(await r.error.context.json()).error}catch(e){}throw new Error(m||'E-mailul nu a putut fi trimis. Încearcă din nou.')}
+  list.forEach(t=>{t.email=email;t.mailed=new Date().toISOString()});
+  if(!quiet)toast(`${list.length===1?'Biletul a plecat':'Biletele au plecat'} pe e-mail la ${email}`,3500);
+}
+function mailForm(ev,list){
+  modal(`<div class="card"><h2>Trimite pe e-mail</h2><p class="mut">${list.length===1?esc(serial(list[0])):list.length+' bilete'} · ${esc(ev.name)}</p>
+   <label for="mTo">E-mailul spectatorului</label><input id="mTo" type="email" inputmode="email" value="${esc(list[0].email||'')}" placeholder="ex. ion@exemplu.ro">
+   <p class="note" id="mErr" style="color:var(--bad)"></p>
+   <div class="acts" style="justify-content:flex-start"><button class="btn gold" id="mSend" data-ids="${esc(list.map(t=>t.id).join(','))}" data-ev="${esc(ev.id)}">Trimite</button><button class="btn alt" data-close>Renunță</button></div>
+   <p class="note">Primește biletul în PDF și un link cu codul QR, de arătat la intrare.</p></div>`);
 }
 
 /* ---------- poarta ---------- */
@@ -852,7 +892,7 @@ function validCats(cats,ev,ap){
 let instPrompt=null;
 const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-function showInst(){const b=$('instBtn');if(b)b.style.display=isStandalone()?'none':''}
+function showInst(){const b=$('instBtn');if(b)b.style.display=(isStandalone()||view==='bilet')?'none':''}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();instPrompt=e;showInst()});
 window.addEventListener('appinstalled',()=>{instPrompt=null;const b=$('instBtn');if(b)b.style.display='none';toast('Aplicația e instalată. O găsești pe ecranul telefonului.',4000)});
 async function doInstall(){
@@ -911,6 +951,11 @@ document.addEventListener('click',async e=>{
   if(b.dataset.desf){desf(D.events.find(x=>x.id===b.dataset.desf));return}
   if(b.dataset.csv){csv(D.events.find(x=>x.id===b.dataset.csv));return}
   if(b.dataset.del!==undefined){b.closest('.ln').remove();return}
+  if(b.id==='pubPdf'&&PUB&&PUB.t){makePdf(PUB.ev,[PUB.t]);return}
+  if(b.dataset.mail){const ev=D.events.find(x=>x.id===b.dataset.ev),ids=b.dataset.mail.split(',');mailForm(ev,ev.tickets.filter(t=>ids.includes(t.id)));return}
+  if(b.id==='mSend'){const ev=D.events.find(x=>x.id===b.dataset.ev),ids=b.dataset.ids.split(','),em=$('mTo').value.trim();
+    if(!okEmail(em)){$('mErr').textContent='Scrie un e-mail corect.';return}
+    await busy(b,async()=>{await sendMail(ev,ev.tickets.filter(t=>ids.includes(t.id)),em);close()});return}
   if(b.dataset.pdf){const ev=D.events.find(x=>x.id===b.dataset.ev),ids=b.dataset.pdf.split(',');makePdf(ev,ev.tickets.filter(t=>ids.includes(t.id)));return}
   const ev=D&&D.events.find(x=>x.id===openEv);
   if(b.dataset.print&&ev){const ids=b.dataset.print.split(',');doPrint(ev,ev.tickets.filter(t=>ids.includes(t.id)));return}
@@ -982,6 +1027,7 @@ document.addEventListener('click',async e=>{
         if(r.error)throw r.error;
         const made=(r.data||[]).map(norm);ev.tickets.push(...made);ev.next+=made.length;D.club.gen_next+=made.length;
         render();showTickets(ev,made);doPrint(ev,made);
+        if(em)sendMail(ev,made,em).catch(e=>toast('Biletul s-a emis, dar e-mailul n-a plecat: '+e.message+' Încearcă din nou cu butonul ✉ E-mail.',6000));
       });break;}
     case 'inv':{
       const q=Math.max(1,Math.min(200,Math.floor(+$('iQty').value||1))),free=freeInv(ev),had=invites(ev).length;
@@ -1037,6 +1083,7 @@ window.addEventListener('online',()=>{if(D)render()});
   if(!window.supabase||!window.supabase.createClient){$('main').innerHTML='<div class="card"><h2>Fără internet</h2><p class="mut">Aplicația are nevoie de internet la pornire. Încearcă din nou când ai semnal.</p></div>';return}
   sb=window.supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'vreaubilet-auth'}});
   sb.auth.onAuthStateChange(ev=>{if(ev==='PASSWORD_RECOVERY')setTimeout(newPassForm,300)});
+  {const q=new URLSearchParams(location.search);if(q.get('b')&&q.get('c')){await openPublic(q.get('b'),q.get('c'));return}}
   let session=null;try{session=(await sb.auth.getSession()).data.session}catch(e){}
   if(!session){view='login';render();return}
   user=session.user;
