@@ -584,7 +584,8 @@ const duesBar=()=>{const u=unpaid();if(!u.length)return '';const t=u.reduce((a,d
 const GUIDE=[
  ['Lege și impozitul pe spectacole',[
   ['https://legislatie.just.ro/Public/DetaliiDocumentAfis/194296','Codul fiscal (Legea 227/2015)','Art. 481–483: impozitul pe spectacole, înregistrarea biletelor, plata până pe 10'],
-  ['https://legislatie.just.ro/Public/DetaliiDocumentAfis/76509','Legea 4/2008 – siguranța la competițiile sportive','Forma actualizată, cu modificările din 2026: numărul de bilete după gradul de risc și planul Jandarmeriei']]],
+  ['https://legislatie.just.ro/Public/DetaliiDocumentAfis/76509','Legea 4/2008 – siguranța la competițiile sportive','Forma actualizată, cu modificările din 2026: numărul de bilete după gradul de risc și planul Jandarmeriei'],
+  ['https://www.snppc.ro/uploads/fisiere/articole/Legea-4-2008.pdf','Legea 4/2008 – text consolidat (PDF, forma din 2022)','Art. 10: numerotarea sectoarelor, rândurilor și locurilor; ce se tipărește pe bilet; art. 20: ocuparea locului de pe bilet']]],
  ['Modele de la primării care acceptă bilete electronice',[
   ['https://extranet.brasovcity.ro/ServiciiDirectiaFiscalaInformatii/items/07_impozit_spectacole_PJ.html','Brașov – Direcția Fiscală','Cerere pentru bilete emise electronic, decont ITL 029, proces-verbal pentru biletele nevândute online'],
   ['https://www.dfmt.ro/servicii-online/cereri-on-line','Timișoara – Direcția Fiscală','Cerere, decont și proces-verbal de anulare pentru bilete vândute online, cu raportul de vânzări din sistem'],
@@ -595,14 +596,27 @@ const GUIDE=[
   ['https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter','RawBT (Android)','Legătura tabletei cu imprimanta termică Bluetooth de 80 mm'],
   ['https://aplicatii-utile.ro','Ajutor VreauBilet','Activare cont, întrebări, capacitate de schimbat']]]
 ];
+const LAW=[
+ ['Impozitul pe spectacole','Biletele se înregistrează (vizează) la compartimentul de taxe al primăriei unde are loc evenimentul, înainte de vânzare. Impozitul se declară prin decont și se plătește lunar, până pe 10 a lunii următoare (Codul fiscal, art. 481–483).'],
+ ['Bilete emise electronic','Normele Codului fiscal permit emiterea biletelor prin sistem propriu de înseriere și numerotare, cu program informatic. La Brașov și Timișoara există deja proceduri pentru bilete emise electronic / vândute online.'],
+ ['Ce scrie obligatoriu pe bilet','Organizatorul, CUI-ul, sediul, evenimentul și data, categoria locului (tribuna), tariful, seria și numărul (HG 846/2002). Mențiunea „Biletul se va păstra pentru control” o adăugăm pe fiecare bilet.'],
+ ['Nevândutele','După eveniment numerele neemise se anulează prin proces-verbal, depus odată cu decontul (ca la casarea carnetelor).'],
+ ['Fără casă de marcat','Încasările din bilete de acces la spectacole sunt exceptate de la aparatele de marcat (OUG 28/1999, art. 2). Imprimanta termică e una obișnuită, nu se înregistrează la ANAF. Dacă vinzi și altceva (tricouri, băuturi), pentru acelea trebuie casă de marcat.'],
+ ['Câte bilete','Limita fixă de 90% din capacitate a fost eliminată (Legea 154/2026, din 23.07.2026): numărul de bilete se stabilește după gradul de risc și planul aprobat de Jandarmerie. De aceea pui la fiecare meci „locurile aprobate”.'],
+ ['Rând și loc pe bilet (fotbal)','Legea 4/2008, art. 10: organizatorul numerotează sectoarele, rândurile și locurile și tipărește pe toate biletele (și pe cele gratuite) sectorul, rândul și locul; la meciurile cu grad ridicat de risc, și numele spectatorului. Obligațiile nu se aplică la competițiile fără grad de risc, iar ANST stabilește prin ordin la ce competiții se aplică toate. Spectatorul trebuie să ocupe locul de pe bilet (art. 20). Pentru meciul tău, întreabă responsabilul de ordine și siguranță sau Jandarmeria ce se cere.'],
+ ['Teatre, concerte, evenimente fără grad de risc','Biletul pe tribună / sector („loc liber”) e suficient; pentru primărie contează categoria locului și tariful.']
+];
 function guideCard(){
   return `<div class="card"><h2>Ghid: pașii la fiecare eveniment</h2>
-   <ol class="steps"><li><b>Înainte:</b> la eveniment pui <b>locurile aprobate</b> (din planul Jandarmeriei), apoi tipărești <b>cererea de înregistrare / vizare</b> și o depui la taxe și impozite. Primul drum: ia și <b>nota de informare</b> pentru funcționar.</li>
-   <li><b>În ziua meciului:</b> vinzi la casă și online; la poartă se scanează biletele.</li>
+   <ol class="steps"><li><b>O singură dată, la stadion:</b> tribunele cu poziția lor pe machetă și, unde se cere, <b>rând și loc</b> (butonul 🪑: rânduri, locuri pe rând, scaunele indisponibile).</li><li><b>Înainte:</b> la eveniment pui <b>locurile aprobate</b> (din planul Jandarmeriei), apoi tipărești <b>cererea de înregistrare / vizare</b> și o depui la taxe și impozite. Primul drum: ia și <b>nota de informare</b> pentru funcționar.</li>
+   <li><b>În ziua meciului:</b> la casă atingi tribuna pe machetă; la tribunele cu locuri, locurile se dau automat sau le alegi pe grilă. La poartă se scanează biletele (poarta arată și rândul și locul).</li>
    <li><b>După:</b> apeși <b>Închide vânzarea</b>, tipărești <b>procesul-verbal</b> și <b>raportul de vânzări</b>, le semnezi.</li>
    <li><b>Până pe 10 luna următoare:</b> decontul primăriei, cu cifrele din „Raport lunar”, plus procesele-verbale; plătești impozitul.</li></ol>
    <button class="btn alt" data-doc="nota">Notă de informare pentru primărie</button>
    <a class="btn alt" href="/VreauBilet-prezentare.pdf" download="VreauBilet-prezentare.pdf" style="text-decoration:none;display:inline-block;margin-top:8px">📄 Descarcă prezentarea (PDF)</a>
+   <h3>Ce spune legea (verificat împreună, 28.11–01.12.2026)</h3>
+   <div class="links">${LAW.map(([h,t])=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><b>${esc(h)}</b><div class="mut" style="font-size:14px">${esc(t)}</div></div>`).join('')}</div>
+   <p class="note">Rezumat orientativ, nu consultanță juridică. Confirmă cu contabilul clubului, cu primăria și, la meciuri, cu Jandarmeria.</p>
    ${GUIDE.map(([h,l])=>`<h3>${h}</h3><div class="links">${l.map(([u,t,d])=>`<a href="${u}" target="_blank" rel="noopener">${esc(t)} ↗<span>${esc(d)}</span></a>`).join('')}</div>`).join('')}
    <p class="note">Formularele diferă de la o primărie la alta. Întreabă la ghișeu de „cererea de vizare pentru bilete emise electronic” și de procesul-verbal de anulare; dacă au formularele lor, copiezi cifrele din documentele de aici.</p></div>`;
 }
