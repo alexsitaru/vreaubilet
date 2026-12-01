@@ -227,7 +227,7 @@ let sb=null,user=null;
 let D=null;            // {club, stadium, events:[{..., tickets:[]}]}
 let view='loading',openEv=null,authMsg='',authMode='login';
 
-const norm=r=>({id:r.id,code:r.access_code,serie:r.serie,nr:r.nr,gen:r.gen,cat:r.cat_id,catName:r.cat_name,price:+r.price,fee:+r.fee,kind:r.kind,buyer:r.buyer||'',email:r.email||'',at:r.created_at,used:r.used_at,demo:!!r.demo});
+const norm=r=>({id:r.id,code:r.access_code,serie:r.serie,nr:r.nr,gen:r.gen,cat:r.cat_id,catName:r.cat_name,price:+r.price,fee:+r.fee,kind:r.kind,buyer:r.buyer||'',email:r.email||'',at:r.created_at,used:r.used_at,demo:!!r.demo,sec:r.seat_sector||'',row:r.seat_row||null,seat:r.seat_no||null});
 const genNo=t=>t.demo?'Bilet de test – nu intră în numerotare':`Nr. general ${pad(t.gen,7)}`;
 const isDemo=()=>!D||D.club.status==='demo';
 const isBlocked=()=>!!D&&D.club.status==='blocat';
@@ -248,6 +248,8 @@ const fmtDT=s=>s?new Date(s).toLocaleString('ro-RO',{day:'2-digit',month:'2-digi
 const dots='……………………';
 const fmtDate=s=>{if(!s)return '';try{return new Date(s+'T12:00').toLocaleDateString('ro-RO',{weekday:'long',day:'numeric',month:'long'})}catch(e){return s}};
 const tName=t=>t.kind==='invitatie'?'Invitație':t.catName;
+const seatTxt=t=>t&&t.row?`Rândul ${t.row} · Locul ${t.seat}`:'';
+const seatFull=t=>t&&t.row?`${t.sec&&t.kind==='invitatie'?t.sec+' · ':''}Rândul ${t.row} · Locul ${t.seat}`:'';
 const kindLbl={casa:'Casă',online:'Online',invitatie:'Invitație',anulat:'Anulat'};
 function qrSvg(txt,cell){try{const q=qrcode(0,'M');q.addData(txt);q.make();return q.createSvgTag({cellSize:cell||4,margin:2,scalable:true})}catch(e){return ''}}
 
@@ -296,9 +298,86 @@ function guessSide(name,i){const n=String(name||'').toLowerCase();
   if(/nord|stâng|stang|peluza 1\b|peluza i\b/.test(n))return 'st';if(/sud|dreap|peluza 2\b|peluza ii\b/.test(n))return 'dr';
   if(/peluz/.test(n))return i%2?'dr':'st';if(/oficial|vip|tribuna 0|tribuna i\b|tribuna 1\b|presă|presa|centr/.test(n))return 'jos';
   if(/tribuna 2|tribuna ii\b|vizavi|opus/.test(n))return 'sus';return ['jos','sus','st','dr'][i%4]}
-const lineSec=(n,q,side,i)=>{const sd=side||guessSide(n,i||0);return `<div class="ln"><input aria-label="Denumire" placeholder="ex. Tribuna 1" value="${esc(n)}"><input aria-label="Locuri" type="number" inputmode="numeric" placeholder="Locuri" value="${esc(q)}"><select aria-label="Poziția pe machetă">${SIDES.map(([v,l])=>`<option value="${v}"${v===sd?' selected':''}>${l}</option>`).join('')}</select><button class="btn x" data-del aria-label="Șterge">✕</button></div>`};
-const readCats=box=>[...box.querySelectorAll('.ln:not(.hd)')].map(r=>{const [a,p,q]=r.querySelectorAll('input');return {id:r.dataset.id||uid(),name:a.value.trim(),price:Math.max(0,+p.value||0),qty:Math.max(0,Math.floor(+q.value||0))}}).filter(c=>c.name&&c.qty>0);
-const readSecs=box=>[...box.querySelectorAll('.ln:not(.hd)')].map((r,i)=>{const [a,q]=r.querySelectorAll('input'),sl=r.querySelector('select');return {name:a.value.trim(),qty:Math.max(0,Math.floor(+q.value||0)),side:sl?sl.value:guessSide(a.value,i)}}).filter(x=>x.name);
+const lineSec=(n,q,side,i,cfg)=>{const sd=side||guessSide(n,i||0),c=cfg&&cfg.seated?cfg:null;
+  return `<div class="ln" data-cfg="${esc(JSON.stringify(c||{}))}"><input aria-label="Denumire" placeholder="ex. Tribuna 1" value="${esc(n)}"><input aria-label="Locuri" type="number" inputmode="numeric" placeholder="Locuri" value="${esc(c?seatCount(c):q)}"${c?' disabled':''}><select aria-label="Poziția pe machetă">${SIDES.map(([v,l])=>`<option value="${v}"${v===sd?' selected':''}>${l}</option>`).join('')}</select><button class="btn x" data-del aria-label="Șterge">✕</button>
+   <button class="btn sm alt seatsBtn" data-seatcfg style="grid-column:1/-1;margin:0;justify-self:start">${c?`🪑 Cu rând și loc · ${c.rows} rânduri`:'🪑 Fără loc numerotat · schimbă'}</button></div>`};
+function rowSize(c,r){const v=c.rowSizes&&c.rowSizes[r-1];return Math.max(0,Math.floor(+(v!=null&&v!==''?v:c.perRow)||0))}
+function seatCount(c){if(!c||!c.seated)return 0;const bl=new Set(c.blocked||[]);let n=0;for(let r=1;r<=(+c.rows||0);r++)for(let s=1;s<=rowSize(c,r);s++)if(!bl.has(r+'-'+s))n++;return n}
+function secCfg(name){const x=(D&&D.stadium&&D.stadium.sectors||[]).find(s=>s.name===name);return x&&x.seated?x:null}
+function secOfName(name){const secs=(D&&D.stadium&&D.stadium.sectors)||[],n=String(name||'').toLowerCase();
+  const ex=secs.find(s=>s.name.toLowerCase()===n)||secs.slice().sort((a,b)=>b.name.length-a.name.length).find(s=>n.includes(s.name.toLowerCase()));return ex?ex.name:''}
+const catSeated=(ev,c)=>c&&secCfg(c.sec||secOfName(c.name));
+const readCats=box=>[...box.querySelectorAll('.ln:not(.hd)')].map(r=>{const [a,p,q]=r.querySelectorAll('input');const name=a.value.trim();return {id:r.dataset.id||uid(),name,price:Math.max(0,+p.value||0),qty:Math.max(0,Math.floor(+q.value||0)),sec:secOfName(name)}}).filter(c=>c.name&&c.qty>0);
+const readSecs=box=>[...box.querySelectorAll('.ln:not(.hd)')].map((r,i)=>{const [a,q]=r.querySelectorAll('input'),sl=r.querySelector('select');let cfg={};try{cfg=JSON.parse(r.dataset.cfg||'{}')}catch(e){}
+  const o={name:a.value.trim(),qty:Math.max(0,Math.floor(+q.value||0)),side:sl?sl.value:guessSide(a.value,i)};
+  if(cfg.seated){Object.assign(o,{seated:true,rows:cfg.rows,perRow:cfg.perRow,rowSizes:cfg.rowSizes||[],blocked:cfg.blocked||[]});o.qty=seatCount(o)}return o}).filter(x=>x.name);
+/* ---------- locuri numerotate: configurare tribună ---------- */
+let SEATCFG=null; // {line, cfg}
+function seatGrid(c,o){
+  // o: {taken:Set('r-s'), sel:Set, mode:'cfg'|'pick'}
+  o=o||{};const bl=new Set(c.blocked||[]),rows=+c.rows||0;let max=0;for(let r=1;r<=rows;r++)max=Math.max(max,rowSize(c,r));
+  const cs=o.mode==='pick'?28:24,W=40+max*cs+10,H=34+rows*cs+6;let g=`<text x="${40+max*cs/2}" y="18" text-anchor="middle" font-size="13" font-weight="700" fill="#2e9b57">▲ TEREN</text>`;
+  for(let r=1;r<=rows;r++){const y=28+(r-1)*cs,n=rowSize(c,r),x0=40+(max-n)*cs/2;
+    g+=`<text x="30" y="${y+cs*0.66}" text-anchor="end" font-size="11" fill="#5b6b62">${r}</text>`;
+    for(let s=1;s<=n;s++){const k=r+'-'+s,x=x0+(s-1)*cs;
+      let fill='#2e9b57',cls='seat';if(bl.has(k)){fill=o.mode==='cfg'?'#e6e9e7':'transparent';cls+=' bl'}else if(o.taken&&o.taken.has(k)){fill='#b9c1bd';cls+=' tk'}
+      if(o.sel&&o.sel.has(k))fill='#f2c230';
+      if(bl.has(k)&&o.mode!=='cfg')continue;
+      g+=`<g class="${cls}" data-seat="${k}"><rect x="${x+2}" y="${y+2}" width="${cs-4}" height="${cs-4}" rx="5" fill="${fill}" stroke="${o.mode==='cfg'&&bl.has(k)?'#c9d3cd':'none'}"/>${cs>=24?`<text x="${x+cs/2}" y="${y+cs*0.64}" text-anchor="middle" font-size="9" fill="${bl.has(k)?'#9aa3a0':'#fff'}">${bl.has(k)?'✕':s}</text>`:''}</g>`}}
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" style="max-width:none">${g}</svg>`;
+}
+function seatCfgForm(line){
+  const name=line.querySelector('input').value.trim()||'Tribuna';let c={};try{c=JSON.parse(line.dataset.cfg||'{}')}catch(e){}
+  if(!c.seated)c={seated:false,rows:c.rows||10,perRow:c.perRow||20,rowSizes:[],blocked:[]};
+  SEATCFG={line,cfg:JSON.parse(JSON.stringify(c))};
+  modal(`<div class="card"><h2>${esc(name)}: locuri</h2>
+   <label for="scMode">Cum se vând biletele aici</label><select id="scMode"><option value="0"${c.seated?'':' selected'}>Fără loc numerotat (loc liber în tribună)</option><option value="1"${c.seated?' selected':''}>Cu rând și loc</option></select>
+   <div id="scBox" style="${c.seated?'':'display:none'}">
+    <div class="row"><div><label for="scRows">Rânduri</label><input id="scRows" type="number" inputmode="numeric" min="1" max="80" value="${c.rows||10}"></div>
+    <div><label for="scPer">Locuri pe rând</label><input id="scPer" type="number" inputmode="numeric" min="1" max="150" value="${c.perRow||20}"></div></div>
+    <details${(c.rowSizes||[]).some(x=>x!==''&&x!=null)?' open':''}><summary style="cursor:pointer;margin:6px 0">Rânduri cu alt număr de locuri (opțional)</summary>
+     <label for="scSizes">Locuri pe fiecare rând, de la rândul 1, despărțite prin virgulă</label><input id="scSizes" placeholder="ex. 18,20,22,22,24" value="${esc((c.rowSizes||[]).join(','))}">
+     <p class="note">Ce lași necompletat folosește „Locuri pe rând”.</p></details>
+    <p class="note">Rândul 1 e cel mai aproape de teren. Locurile se numără de la 1, de la stânga la dreapta, cum le vezi din tribună spre teren. <b>Atinge un scaun ca să-l marchezi indisponibil</b> (scări, stâlpi, cabină); atinge-l din nou ca să-l refaci.</p>
+    <div id="scGrid" style="overflow:auto;max-height:46vh;border:1px solid var(--line);border-radius:10px;padding:6px;background:#fff"></div>
+    <p class="mut" id="scCount"></p></div>
+   <div class="acts" style="justify-content:flex-start"><button class="btn gold" id="scSave">Gata</button><button class="btn alt" data-close>Renunță</button></div>
+   <p class="note">Apasă apoi „Salvează stadionul”.</p></div>`);
+  seatCfgDraw();
+}
+function seatCfgRead(){const c=SEATCFG.cfg;c.seated=$('scMode').value==='1';c.rows=Math.max(1,Math.min(80,Math.floor(+$('scRows').value||1)));c.perRow=Math.max(1,Math.min(150,Math.floor(+$('scPer').value||1)));
+  c.rowSizes=$('scSizes').value.split(',').map(x=>x.trim()).map(x=>x===''?'':Math.max(0,Math.min(150,Math.floor(+x||0)))).slice(0,c.rows);while(c.rowSizes.length&&c.rowSizes[c.rowSizes.length-1]==='')c.rowSizes.pop();
+  c.blocked=(c.blocked||[]).filter(k=>{const [r,s]=k.split('-').map(Number);return r<=c.rows&&s<=rowSize(c,r)});return c}
+function seatCfgDraw(){const c=seatCfgRead();$('scBox').style.display=c.seated?'':'none';if(!c.seated)return;$('scGrid').innerHTML=seatGrid(c,{mode:'cfg'});$('scCount').textContent=`Total: ${seatCount(c).toLocaleString('ro-RO')} locuri (${(c.blocked||[]).length} indisponibile).`}
+function seatCfgSave(){const c=seatCfgRead(),line=SEATCFG.line,q=line.querySelectorAll('input')[1];
+  if(c.seated){line.dataset.cfg=JSON.stringify(c);q.value=seatCount(c);q.disabled=true;line.querySelector('[data-seatcfg]').textContent=`🪑 Cu rând și loc · ${c.rows} rânduri`}
+  else{line.dataset.cfg='{}';q.disabled=false;line.querySelector('[data-seatcfg]').textContent='🪑 Fără loc numerotat · schimbă'}
+  close();if($('smapPrev')){const secs=readSecs($('secs'));$('smapPrev').innerHTML=stadiumSvg(secs.map((x,i)=>({id:'s'+i,name:x.name,side:x.side,qty:x.qty,left:x.qty})),null,{plain:true})}}
+
+/* ---------- locuri numerotate: alegere la casă ---------- */
+let PICK=null; // {evId, catId, sel:Set}
+function takenSeats(ev,sec){return new Set(ev.tickets.filter(t=>t.row&&t.sec===sec&&t.kind!=='anulat'&&t.demo===isDemo()).map(t=>t.row+'-'+t.seat))}
+function pickForm(ev,c){
+  const sec=c.sec||secOfName(c.name),cfg=secCfg(sec);if(!cfg)return;
+  if(!PICK||PICK.evId!==ev.id||PICK.sec!==sec)PICK={evId:ev.id,catId:c.id,sec,sel:new Set()};PICK.catId=c.id;
+  modal(`<div class="card" style="max-width:none"><h2>${esc(sec)}: alege locurile</h2>
+   <p class="mut">Atinge scaunele libere (verzi). Gri = vândut. Galben = ales.</p>
+   <div id="pkGrid" style="overflow:auto;max-height:62vh;border:1px solid var(--line);border-radius:10px;padding:6px;background:#fff"></div>
+   <p id="pkSel" style="font-weight:700;margin:8px 0"></p>
+   <div class="acts" style="justify-content:flex-start"><button class="btn gold" id="pkOk">Gata</button><button class="btn alt" id="pkClear">Golește</button><button class="btn alt" data-close>Renunță</button></div></div>`);
+  pickDraw(ev);
+}
+function pickDraw(ev){const cfg=secCfg(PICK.sec);$('pkGrid').innerHTML=seatGrid(cfg,{mode:'pick',taken:takenSeats(ev,PICK.sec),sel:PICK.sel});
+  const l=[...PICK.sel].map(k=>k.split('-').map(Number)).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  $('pkSel').textContent=l.length?`${l.length} ${l.length===1?'loc':'locuri'}: `+l.map(([r,s])=>`R${r}/L${s}`).join(', '):'Niciun loc ales.'}
+function seatPanel(ev,c){
+  if(!catSeated(ev,c))return '';
+  const has=PICK&&PICK.evId===ev.id&&PICK.sec===(c.sec||secOfName(c.name))&&PICK.sel.size;
+  const l=has?[...PICK.sel].map(k=>k.split('-').map(Number)).sort((a,b)=>a[0]-b[0]||a[1]-b[1]):[];
+  return `<div class="secInfo" style="display:block"><div><b style="font-size:16px">🪑 Locuri:</b> ${has?l.map(([r,s])=>`Rândul ${r}, locul ${s}`).join(' · '):'alocate automat (alăturate, cât mai în față, la mijloc)'}</div>
+   <div style="margin-top:8px"><button class="btn sm gold" id="pickSeats" style="margin:0">${has?'Schimbă locurile':'Alege locurile'}</button>${has?' <button class="btn sm alt" id="pickAuto" style="margin:0">Automat</button>':''}</div></div>`;
+}
+
 /* ---------- macheta stadionului ---------- */
 function sideOf(name,i){const secs=(D&&D.stadium&&D.stadium.sectors)||[],n=String(name||'').toLowerCase();
   const ex=secs.find(s=>s.name.toLowerCase()===n)||secs.slice().sort((a,b)=>b.name.length-a.name.length).find(s=>n.includes(s.name.toLowerCase()));
@@ -332,7 +411,10 @@ function secInfo(ev,id){const it=evItems(ev).find(x=>x.id===id);if(!it)return ''
   return `<div><b>${esc(it.name)}</b><div class="mut">${it.left<1?'Epuizat':`${it.left.toLocaleString('ro-RO')} libere din ${it.qty.toLocaleString('ro-RO')}`}</div></div><div class="p">${lei(it.price)}</div>`}
 function pickSec(ev,id){const sel=$('sCat');if(!sel)return;const it=evItems(ev).find(x=>x.id===id);if(!it)return;
   if(it.left<1){toast(`${it.name} e epuizată.`);return}
-  sel.value=id;$('smap').innerHTML=stadiumSvg(evItems(ev),id);$('secInfo').innerHTML=secInfo(ev,id);if(navigator.vibrate)navigator.vibrate(15)}
+  sel.value=id;$('smap').innerHTML=stadiumSvg(evItems(ev),id);$('secInfo').innerHTML=secInfo(ev,id);refreshSeatPanel(ev);if(navigator.vibrate)navigator.vibrate(15)}
+function refreshSeatPanel(ev){const c=catOf(ev,$('sCat').value),box=$('seatPanel');if(!box)return;
+  if(PICK&&c&&PICK.sec!==(c.sec||secOfName(c.name)))PICK=null;box.innerHTML=seatPanel(ev,c);
+  if(PICK&&PICK.sel.size&&$('sQty'))$('sQty').value=PICK.sel.size}
 
 /* ---------- vederi ---------- */
 const V={};
@@ -421,7 +503,8 @@ function evDetail(ev){
    <div class="mut" style="margin-bottom:6px">${esc(ev.name)} · ${esc(fmtDate(ev.date))} · ${esc(ev.time)}</div>
    ${(()=>{const it=evItems(ev),first=(it.find(x=>x.left>0)||it[0]||{}).id;return `<div class="smap" id="smap">${stadiumSvg(it,first)}</div>
    <div class="smapLeg"><span><i style="background:#2e9b57"></i>multe locuri</span><span><i style="background:#e0a31d"></i>sub jumătate</span><span><i style="background:#d8553f"></i>ultimele</span><span><i style="background:#9aa3a0"></i>epuizat</span></div>
-   <div class="secInfo" id="secInfo">${secInfo(ev,first)}</div>`})()}
+   <div class="secInfo" id="secInfo">${secInfo(ev,first)}</div>
+   <div id="seatPanel">${seatPanel(ev,catOf(ev,first))}</div>`})()}
    <div class="row"><div><label for="sCat">Tribună / categorie</label><select id="sCat">${ev.cats.map(c=>{const left=c.qty-issuedIn(ev,c);return `<option value="${esc(c.id)}"${left<1?' disabled':''}${c.id===((evItems(ev).find(x=>x.left>0)||{}).id)?' selected':''}>${esc(c.name)} · ${lei(c.price)}${left<1?' · epuizat':''}</option>`}).join('')}</select></div>
    <div><label for="sQty">Bucăți</label><input id="sQty" type="number" min="1" max="20" value="1" inputmode="numeric"></div></div>
    <div class="row"><div><label for="sBuyer">Nume (opțional)</label><input id="sBuyer" placeholder="ex. Popescu Ion"></div>
@@ -441,6 +524,7 @@ function evDetail(ev){
    <p class="mut">Limita gratuită la acest eveniment: <b>${free}</b> (calculată din ${appr(ev).toLocaleString('ro-RO')} locuri aprobate). Peste limită, fiecare invitație se taxează ca un bilet.</p>
    <div class="row"><div><label for="iQty">Bucăți</label><input id="iQty" type="number" min="1" max="200" value="1" inputmode="numeric"></div>
    <div><label for="iFor">Pentru</label><input id="iFor" placeholder="ex. Presă, sponsor"></div></div>
+   ${ev.cats.some(c=>catSeated(ev,c))?`<label for="iCat">Locul</label><select id="iCat"><option value="">Fără loc numerotat</option>${ev.cats.filter(c=>catSeated(ev,c)).map(c=>`<option value="${esc(c.id)}">${esc(c.sec||c.name)} (rând și loc, automat)</option>`).join('')}</select>`:''}
    ${ev.closed?'':`<button class="btn alt" id="inv">Emite și tipărește invitațiile</button>`}</div>
   ${docsCard(ev)}
   <div class="card"><h2>Ultimele bilete</h2><div class="scroll"><table><thead><tr><th class="n">Serie / nr.</th><th>Tribună</th><th>Tip</th><th class="hide-s">Cumpărător</th><th></th><th></th></tr></thead><tbody>${last||'<tr><td colspan="6" class="mut">Încă niciun bilet.</td></tr>'}</tbody></table></div></div>`;
@@ -563,7 +647,7 @@ V.club=()=>{
    <p class="mut">Denumirile pe care le știu fanii. Câte vrei. Le poți redenumi oricând (biletele deja emise își păstrează numele).</p>
    <p class="note">Pe machetă: <b>Jos</b> e tribuna oficială, <b>Sus</b> e tribuna de vizavi, <b>Stânga</b> și <b>Dreapta</b> sunt peluzele. Mai multe tribune pe aceeași latură apar una lângă alta, în ordinea din listă.</p>
    <div class="smap" id="smapPrev">${stadiumSvg(s.sectors.map((x,i)=>({id:'s'+i,name:x.name,side:x.side||guessSide(x.name,i),qty:x.qty,left:x.qty})),null,{plain:true})}</div>
-   <div class="lines sec" id="secs"><div class="ln hd"><span>Denumire</span><span>Locuri</span><span>Pe machetă</span><span></span></div>${s.sectors.map((x,i)=>lineSec(x.name,x.qty,x.side,i)).join('')}</div>
+   <div class="lines sec" id="secs"><div class="ln hd"><span>Denumire</span><span>Locuri</span><span>Pe machetă</span><span></span></div>${s.sectors.map((x,i)=>lineSec(x.name,x.qty,x.side,i,x)).join('')}</div>
    <button class="btn alt sm" id="addSec" style="margin-top:4px">+ Adaugă tribună</button>
    <p class="note">Total pe tribune: ${sum.toLocaleString('ro-RO')} din ${s.cap.toLocaleString('ro-RO')} locuri.</p>
    <p class="note" id="stErr" style="color:var(--bad)"></p>
@@ -661,16 +745,16 @@ function desf(ev){
    <div class="stats"><div class="stat"><b>${rows.length}</b><span>bilete emise</span></div><div class="stat"><b>${vd}</b><span>vândute</span></div><div class="stat"><b>${free}</b><span>gratuite</span></div><div class="stat"><b>${an}</b><span>anulate</span></div><div class="stat"><b>${lei(val)}</b><span>valoare vândute</span></div></div>
    ${first?`<p class="mut">Seria ${esc(first.serie)}, de la nr. ${pad(first.nr,6)} până la nr. ${pad(last.nr,6)} · nr. general ${pad(Math.min(...rows.map(t=>t.gen)),7)} – ${pad(Math.max(...rows.map(t=>t.gen)),7)}</p>`:''}
    ${demoT(ev).length?`<p class="note">Biletele de test (demo) nu apar în desfășurător.</p>`:''}
-   <div class="scroll" style="max-height:50vh;overflow:auto"><table><thead><tr><th class="n">Nr.</th><th class="n">Nr. general</th><th>Tribună</th><th>Tip</th><th class="n">Preț</th></tr></thead><tbody>
-   ${rows.map(t=>`<tr><td class="n">${esc(t.serie)} ${pad(t.nr,6)}</td><td class="n">${pad(t.gen,7)}</td><td>${esc(t.kind==='invitatie'?'—':t.catName)}</td><td>${t.kind==='invitatie'?'<b>Gratuit</b>':kindLbl[t.kind]}</td><td class="n">${(t.kind==='casa'||t.kind==='online')?lei(t.price):'0 lei'}</td></tr>`).join('')}
+   <div class="scroll" style="max-height:50vh;overflow:auto"><table><thead><tr><th class="n">Nr.</th><th class="n">Nr. general</th><th>Tribună</th><th>Loc</th><th>Tip</th><th class="n">Preț</th></tr></thead><tbody>
+   ${rows.map(t=>`<tr><td class="n">${esc(t.serie)} ${pad(t.nr,6)}</td><td class="n">${pad(t.gen,7)}</td><td>${esc(t.kind==='invitatie'?(t.sec||'—'):t.catName)}</td><td>${t.row?`R${t.row}/L${t.seat}`:''}</td><td>${t.kind==='invitatie'?'<b>Gratuit</b>':kindLbl[t.kind]}</td><td class="n">${(t.kind==='casa'||t.kind==='online')?lei(t.price):'0 lei'}</td></tr>`).join('')}
    </tbody></table></div>
    <div class="acts" style="justify-content:flex-start"><button class="btn" data-csv="${esc(ev.id)}">Descarcă Excel (CSV)</button><button class="btn alt" data-close>Închide</button></div></div>`);
 }
 function csv(ev){
   const rows=ev.tickets.filter(t=>!t.demo).sort((a,b)=>a.nr-b.nr);
   const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
-  const lines=[['Serie','Nr.','Nr. general','Tribună','Tip','Preț (lei)','Cumpărător','Emis la','Intrat la'].map(q).join(';')]
-    .concat(rows.map(t=>[t.serie,pad(t.nr,6),pad(t.gen,7),t.kind==='invitatie'?'—':t.catName,t.kind==='invitatie'?'Gratuit':kindLbl[t.kind],(t.kind==='casa'||t.kind==='online')?String(t.price).replace('.',','):'0',t.buyer,new Date(t.at).toLocaleString('ro-RO'),t.used?new Date(t.used).toLocaleString('ro-RO'):''].map(q).join(';')));
+  const lines=[['Serie','Nr.','Nr. general','Tribună','Rând','Loc','Tip','Preț (lei)','Cumpărător','Emis la','Intrat la'].map(q).join(';')]
+    .concat(rows.map(t=>[t.serie,pad(t.nr,6),pad(t.gen,7),t.kind==='invitatie'?(t.sec||'—'):t.catName,t.row||'',t.seat||'',t.kind==='invitatie'?'Gratuit':kindLbl[t.kind],(t.kind==='casa'||t.kind==='online')?String(t.price).replace('.',','):'0',t.buyer,new Date(t.at).toLocaleString('ro-RO'),t.used?new Date(t.used).toLocaleString('ro-RO'):''].map(q).join(';')));
   const blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`desfasurator-${D.club.prefix}${ev.code}.csv`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
 }
@@ -740,9 +824,9 @@ function docRaport(ev){
   return `<div class="doc">${docDemo()}${docOrg()}
    <h1>Raport de vânzări – anexă la procesul-verbal</h1>
    <p>${evLine(ev)} · seria ${esc(C.prefix+ev.code)} · generat de sistemul informatic VreauBilet la ${esc(fmtDT(new Date().toISOString()))}.</p>
-   <table><thead><tr><th>Nr.</th><th>Nr. general</th><th>Tribună</th><th>Tip</th><th class="n">Tarif</th><th>Emis la</th></tr></thead><tbody>
-   ${rows.map(t=>`<tr><td>${esc(t.serie)} ${pad(t.nr,6)}</td><td>${pad(t.gen,7)}</td><td>${esc(t.kind==='invitatie'?'—':t.catName)}</td><td>${t.kind==='invitatie'?'Gratuit':kindLbl[t.kind]}</td><td class="n">${(t.kind==='casa'||t.kind==='online')?lei(t.price):'0 lei'}</td><td>${esc(fmtDT(t.at))}</td></tr>`).join('')||'<tr><td colspan="6">Niciun bilet emis.</td></tr>'}
-   <tr><td colspan="4"><b>Total: ${rows.length} bilete emise</b></td><td class="n"><b>${lei(tot)}</b></td><td></td></tr></tbody></table>
+   <table><thead><tr><th>Nr.</th><th>Nr. general</th><th>Tribună</th><th>Loc</th><th>Tip</th><th class="n">Tarif</th><th>Emis la</th></tr></thead><tbody>
+   ${rows.map(t=>`<tr><td>${esc(t.serie)} ${pad(t.nr,6)}</td><td>${pad(t.gen,7)}</td><td>${esc(t.kind==='invitatie'?(t.sec||'—'):t.catName)}</td><td>${t.row?`R${t.row}/L${t.seat}`:''}</td><td>${t.kind==='invitatie'?'Gratuit':kindLbl[t.kind]}</td><td class="n">${(t.kind==='casa'||t.kind==='online')?lei(t.price):'0 lei'}</td><td>${esc(fmtDT(t.at))}</td></tr>`).join('')||'<tr><td colspan="7">Niciun bilet emis.</td></tr>'}
+   <tr><td colspan="5"><b>Total: ${rows.length} bilete emise</b></td><td class="n"><b>${lei(tot)}</b></td><td></td></tr></tbody></table>
    ${sigs('Organizator – reprezentant legal<br>'+esc(C.rep||''),'')}</div>`;
 }
 function docNota(ev){
@@ -784,7 +868,7 @@ function ticketCard(ev,t){
   return `<div class="ticket" style="position:relative">${t.demo?'<div class="demostamp">DEMO – NEVALABIL</div>':''}<div class="l"><div class="brand">VREAUBILET · ${esc(D.club.name)}</div><div style="font-size:12px;color:#5b6b62">CUI ${esc(D.club.cui)}${D.club.address?' · '+esc(D.club.address):''}</div>
      <h3>${esc(ev.name)}</h3>
      <div>${esc(fmtDate(ev.date))} · ora ${esc(ev.time)}</div><div>${esc(D.stadium.name)}</div>
-     <p style="margin:10px 0 0"><b>${esc(tName(t))}</b>${t.kind!=='invitatie'?' · '+lei(t.price):''}</p>
+     <p style="margin:10px 0 0"><b>${esc(tName(t))}</b>${t.kind!=='invitatie'?' · '+lei(t.price):''}</p>${t.row?`<div style="font-size:18px;font-weight:800">${esc(seatFull(t))}</div>`:''}
      ${t.buyer?`<div style="font-size:14px">${esc(t.buyer)}</div>`:''}
      <div class="serie" style="margin-top:6px">${esc(serial(t))}</div><div class="serie" style="font-weight:400">${esc(genNo(t))}</div><div style="font-size:11px;color:#5b6b62;margin-top:4px">Biletul se va păstra pentru control.</div></div>
    <div class="r">${qrSvg(qrText(ev,t),4)}<div class="code">${esc(t.code)}</div></div></div>`;
@@ -793,10 +877,10 @@ function printHTML(ev,t){
   return `<div class="pt">${t.demo?'<div class="cat" style="display:block;text-align:center;margin:0 0 2mm">DEMO – NEVALABIL</div>':''}<div class="b">VREAUBILET</div><div>${esc(D.club.name)} · CUI ${esc(D.club.cui)}</div>${D.club.address?`<div class="s" style="text-align:left">Sediul: ${esc(D.club.address)}</div>`:''}
    <h3>${esc(ev.name)}</h3>
    <div>${esc(fmtDate(ev.date))} · ora ${esc(ev.time)}</div><div>${esc(D.stadium.name)}</div>
-   <div class="cat">${esc(tName(t))}</div>${t.kind!=='invitatie'?`<div>Preț: ${lei(t.price)}</div>`:''}
+   <div class="cat">${esc(tName(t))}</div>${t.row?`<div style="font-size:14pt;font-weight:800;text-align:center">${esc(seatFull(t))}</div>`:''}${t.kind!=='invitatie'?`<div>Preț: ${lei(t.price)}</div>`:''}
    <div class="q">${qrSvg(qrText(ev,t),3)}</div>
    <div class="c">${esc(t.code)}</div><div class="sr">${esc(serial(t))}</div><div class="s" style="font-size:9pt">${esc(genNo(t))}</div>
-   <div class="s">Valabil pentru o singură intrare. Loc liber în tribuna aleasă.</div><div class="s"><b>Biletul se va păstra pentru control.</b></div></div>`;
+   <div class="s">Valabil pentru o singură intrare.${t.row?' Ocupă locul înscris pe bilet.':' Loc liber în tribuna aleasă.'}</div><div class="s"><b>Biletul se va păstra pentru control.</b></div></div>`;
 }
 function doPrint(ev,list){$('print').className='';$('print').innerHTML=list.map(t=>printHTML(ev,t)).join('');setTimeout(()=>{try{window.print()}catch(e){}},50)}
 function showTickets(ev,list){
@@ -822,11 +906,12 @@ function ticketImage(ev,t){
     y+=70;cx.strokeStyle='#12201a';cx.lineWidth=3;cx.font='700 30px "Barlow Condensed",Arial';
     const nm=tName(t),tw=cx.measureText(nm).width;cx.strokeRect(36,y,tw+28,48);cx.fillText(nm,50,y+36);
     cx.font='500 22px Inter,Arial';if(t.kind!=='invitatie')cx.fillText('Preț: '+lei(t.price),36,y+82);
+    if(t.row){cx.font='800 26px Inter,Arial';cx.fillText(seatFull(t),W-36-cx.measureText(seatFull(t)).width,y+82);cx.font='500 22px Inter,Arial'}
     const img=new Image();
     img.onload=()=>{const s=300;cx.imageSmoothingEnabled=false;cx.drawImage(img,(W-s)/2,y+100,s,s);
       cx.textAlign='center';cx.font='700 44px "Courier New",monospace';cx.fillText(t.code,W/2,y+450);
       cx.font='600 22px Inter,Arial';cx.fillText(serial(t),W/2,y+488);if(t.demo){cx.save();cx.translate(W/2,H/2);cx.rotate(-0.5);cx.font='800 64px Arial';cx.fillStyle='rgba(214,69,69,.35)';cx.fillText('DEMO – NEVALABIL',0,0);cx.restore();cx.fillStyle='#12201a'}cx.font='400 18px Inter,Arial';cx.fillText(genNo(t),W/2,y+516);
-      cx.font='400 17px Inter,Arial';cx.fillStyle='#5b6b62';cx.fillText('Valabil pentru o singură intrare. Loc liber în tribuna aleasă.',W/2,H-50);cx.font='600 17px Inter,Arial';cx.fillText('Biletul se va păstra pentru control.',W/2,H-24);
+      cx.font='400 17px Inter,Arial';cx.fillStyle='#5b6b62';cx.fillText(t.row?'Valabil pentru o singură intrare. Ocupă locul înscris pe bilet.':'Valabil pentru o singură intrare. Loc liber în tribuna aleasă.',W/2,H-50);cx.font='600 17px Inter,Arial';cx.fillText('Biletul se va păstra pentru control.',W/2,H-24);
       res(cv)};
     img.onerror=()=>res(cv);
     try{const q=qrcode(0,'M');q.addData(qrText(ev,t));q.make();img.src=q.createDataURL(8,2)}catch(e){res(cv)}
@@ -848,7 +933,7 @@ async function openPublic(evId,code){
     if(!r.data){PUB={err:'Biletul nu a fost găsit. Verifică linkul din e-mail.'};render();return}
     const d=r.data,t=d.t;
     PUB={ev:{id:d.ev.id,name:d.ev.name,date:d.ev.date,time:d.ev.time||'',tickets:[]},
-      t:{id:t.id,code:t.access_code,serie:t.serie,nr:t.nr,gen:t.gen,cat:'',catName:t.cat_name,price:+t.price,kind:t.kind,demo:t.demo,used:t.used_at,at:t.created_at,buyer:''}};
+      t:{id:t.id,code:t.access_code,serie:t.serie,nr:t.nr,gen:t.gen,cat:'',catName:t.cat_name,price:+t.price,kind:t.kind,demo:t.demo,used:t.used_at,at:t.created_at,buyer:'',sec:t.seat_sector||'',row:t.seat_row||null,seat:t.seat_no||null}};
     D={club:{name:d.club.name,cui:d.club.cui,address:d.club.address||'',status:'activ'},stadium:{name:d.stadium.name,cap:0},events:[PUB.ev],admin:false,pub:true};
     render();
   }catch(e){PUB={err:'Nu s-a putut încărca biletul. Verifică internetul și încearcă din nou.'};render()}
@@ -873,8 +958,8 @@ async function exportAll(){
     'Club':[['Club',C.name],['CUI',C.cui],['Sediul',C.address||''],['Localitatea',C.town||''],['Reprezentant',C.rep||''],['Prefix serie',C.prefix],['Stadion',D.stadium.name],['Capacitate',D.stadium.cap],['Generat la',dt(new Date().toISOString())]],
     'Evenimente':[['Cod','Seria','Eveniment','Data','Ora','Locuri aprobate','Viza primăriei','Vânzare închisă','Bilete emise','Vândute','Gratuite','Anulate','Încasări (lei)','Intrați']]
       .concat(evs.map(ev=>{const r=realT(ev),sd=r.filter(t=>t.kind==='casa'||t.kind==='online');return [ev.code,C.prefix+ev.code,ev.name,ev.date||'',ev.time||'',appr(ev),ev.viza||'',dt(ev.closed),r.length,sd.length,r.filter(t=>t.kind==='invitatie').length,r.filter(t=>t.kind==='anulat').length,sd.reduce((a,t)=>a+t.price,0),r.filter(t=>t.used).length]})),
-    'Bilete':[['Eveniment','Data eveniment','Seria','Nr.','Nr. general','Tribună','Tip','Preț (lei)','Cumpărător','E-mail','Emis la','Intrat la']]
-      .concat(evs.flatMap(ev=>realT(ev).slice().sort((a,b)=>a.nr-b.nr).map(t=>[ev.name,ev.date||'',t.serie,t.nr,t.gen,t.kind==='invitatie'?'—':t.catName,t.kind==='invitatie'?'Gratuit':kindLbl[t.kind],(t.kind==='casa'||t.kind==='online')?t.price:0,t.buyer,t.email,dt(t.at),dt(t.used)]))),
+    'Bilete':[['Eveniment','Data eveniment','Seria','Nr.','Nr. general','Tribună','Rând','Loc','Tip','Preț (lei)','Cumpărător','E-mail','Emis la','Intrat la']]
+      .concat(evs.flatMap(ev=>realT(ev).slice().sort((a,b)=>a.nr-b.nr).map(t=>[ev.name,ev.date||'',t.serie,t.nr,t.gen,t.kind==='invitatie'?(t.sec||'—'):t.catName,t.row||'',t.seat||'',t.kind==='invitatie'?'Gratuit':kindLbl[t.kind],(t.kind==='casa'||t.kind==='online')?t.price:0,t.buyer,t.email,dt(t.at),dt(t.used)]))),
     'Plăți VreauBilet':[['Luna','Bilete taxabile','Sumă (lei)','Mod','Plătit la','Factura']].concat(pay.map(p=>[p.month,p.tickets,+p.amount,p.method==='card'?'card':'transfer',dt(p.paid_at),p.invoice_number?p.invoice_series+' '+p.invoice_number:'']))
   };
   const wb=XLSX.utils.book_new();
@@ -912,8 +997,8 @@ async function check(evId,code,fromQr){
     const r=await sb.rpc('vb_check',{p_event:evId,p_code:code});if(r.error)throw r.error;g.style.background='';
     const d=r.data||{};
     if(d.status==='ok'){const ev=D.events.find(e=>e.id===evId),t=ev&&ev.tickets.find(x=>x.code===code);if(t)t.used=new Date().toISOString();
-      show(true,d.demo?'INTRARE OK (TEST)':'INTRARE OK',`${esc(d.cat||'')} · ${d.demo?'bilet demo':'Seria '+esc(d.serie)} nr. ${pad(d.nr,6)}`);$('gCode').value=''}
-    else if(d.status==='used'){const h=new Date(d.used_at).toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});show(false,'DEJA FOLOSIT',`Intrat la ora ${h} · Seria ${esc(d.serie)} nr. ${pad(d.nr,6)}`)}
+      show(true,d.demo?'INTRARE OK (TEST)':'INTRARE OK',`${esc(d.cat||'')}${d.row?` · <b style="font-size:1.3em">Rândul ${d.row} · Locul ${d.seat}</b>`:''}<br>${d.demo?'bilet demo':'Seria '+esc(d.serie)} nr. ${pad(d.nr,6)}`);$('gCode').value=''}
+    else if(d.status==='used'){const h=new Date(d.used_at).toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});show(false,'DEJA FOLOSIT',`Intrat la ora ${h} · Seria ${esc(d.serie)} nr. ${pad(d.nr,6)}${d.row?` · Rândul ${d.row}, locul ${d.seat}`:''}`)}
     else if(d.status==='void')show(false,'BILET ANULAT',`Seria ${esc(d.serie)} nr. ${pad(d.nr,6)}`);
     else if(d.status==='denied')show(false,'FĂRĂ ACCES','Evenimentul nu e al clubului tău.');
     else show(false,'NU EXISTĂ','Codul nu e găsit la acest eveniment.');
@@ -1014,6 +1099,9 @@ async function doAuth(btn){
 /* ---------- click-uri ---------- */
 document.addEventListener('submit',e=>{if(e.target.id==='authForm'){e.preventDefault();doAuth($('aGo'))}});
 document.addEventListener('click',async e=>{
+  const st=e.target.closest&&e.target.closest('g.seat');
+  if(st&&$('scGrid')&&$('scGrid').contains(st)){const k=st.dataset.seat,c=SEATCFG.cfg;c.blocked=c.blocked||[];const i=c.blocked.indexOf(k);if(i>=0)c.blocked.splice(i,1);else c.blocked.push(k);seatCfgDraw();return}
+  if(st&&$('pkGrid')&&$('pkGrid').contains(st)){if(st.classList.contains('tk'))return toast('Locul e deja vândut.');const ev=D.events.find(x=>x.id===PICK.evId),k=st.dataset.seat;if(PICK.sel.has(k))PICK.sel.delete(k);else{if(PICK.sel.size>=20)return toast('Maximum 20 de locuri odată.');PICK.sel.add(k)}pickDraw(ev);return}
   const sg=e.target.closest&&e.target.closest('.smap .sec');
   if(sg&&$('smap')&&$('smap').contains(sg)){const ev=D&&D.events.find(x=>x.id===openEv);if(ev)pickSec(ev,sg.dataset.sec);return}
   const b=e.target.closest('button');if(!b||(b.type==='submit'&&b.form))return;
@@ -1032,6 +1120,7 @@ document.addEventListener('click',async e=>{
   if(b.dataset.csv){csv(D.events.find(x=>x.id===b.dataset.csv));return}
   if(b.dataset.del!==undefined){b.closest('.ln').remove();return}
   if(b.id==='pubPdf'&&PUB&&PUB.t){makePdf(PUB.ev,[PUB.t]);return}
+  if(b.hasAttribute('data-seatcfg')){seatCfgForm(b.closest('.ln'));return}
   if(b.dataset.mail){const ev=D.events.find(x=>x.id===b.dataset.ev),ids=b.dataset.mail.split(',');mailForm(ev,ev.tickets.filter(t=>ids.includes(t.id)));return}
   if(b.id==='mSend'){const ev=D.events.find(x=>x.id===b.dataset.ev),ids=b.dataset.ids.split(','),em=$('mTo').value.trim();
     if(!okEmail(em)){$('mErr').textContent='Scrie un e-mail corect.';return}
@@ -1046,6 +1135,11 @@ document.addEventListener('click',async e=>{
   switch(b.id){
     case 'aSwitch':authMode=authMode==='login'?'signup':'login';authMsg='';render();break;
     case 'forgot':await doForgot(b);break;
+    case 'scSave':seatCfgSave();break;
+    case 'pickSeats':{const c=catOf(ev,$('sCat').value);if(c)pickForm(ev,c);break;}
+    case 'pickAuto':PICK=null;refreshSeatPanel(ev);break;
+    case 'pkClear':if(PICK){PICK.sel.clear();pickDraw(ev)}break;
+    case 'pkOk':close();refreshSeatPanel(ev);if(PICK&&PICK.sel.size)$('sQty').value=PICK.sel.size;break;
     case 'exportAll':await busy(b,async()=>{await exportAll();toast('Fișierul Excel s-a descărcat.')});break;
     case 'npSave':{const a=$('np1').value,c=$('np2').value;if(a.length<6)return $('npErr').textContent='Parola trebuie să aibă cel puțin 6 caractere.';if(a!==c)return $('npErr').textContent='Cele două parole nu sunt la fel.';
       await busy(b,async()=>{const r=await sb.auth.updateUser({password:a});if(r.error)throw r.error;close();toast('Parola e schimbată.');if(!D){const s=(await sb.auth.getSession()).data.session;if(s){user=s.user;view='loading';render();await loadAll()}}});break;}
@@ -1104,8 +1198,12 @@ document.addEventListener('click',async e=>{
       if(em&&!okEmail(em)){toast('E-mailul nu pare corect');break}
       const left=c.qty-issuedIn(ev,c);if(q>left){toast(`Mai sunt doar ${left} bilete la ${c.name}`);break}
       await busy(b,async()=>{
-        const r=await sb.rpc('vb_issue',{p_event:ev.id,p_cat:c.id,p_kind:'casa',p_qty:q,p_buyer:$('sBuyer').value.trim(),p_email:em});
-        if(r.error)throw r.error;
+        const sec=c.sec||secOfName(c.name),usePick=PICK&&PICK.evId===ev.id&&PICK.sec===sec&&PICK.sel.size;
+        if(usePick&&PICK.sel.size!==q)throw new Error(`Ai ales ${PICK.sel.size} locuri pentru ${q} bilete.`);
+        const args={p_event:ev.id,p_cat:c.id,p_kind:'casa',p_qty:q,p_buyer:$('sBuyer').value.trim(),p_email:em};
+        if(usePick)args.p_seats=[...PICK.sel].map(k=>{const [r,s]=k.split('-').map(Number);return {r,s}});
+        const r=await sb.rpc('vb_issue',args);
+        if(r.error)throw r.error;PICK=null;
         const made=(r.data||[]).map(norm);ev.tickets.push(...made);ev.next+=made.length;D.club.gen_next+=made.length;
         render();showTickets(ev,made);doPrint(ev,made);
         if(em)sendMail(ev,made,em).catch(e=>toast('Biletul s-a emis, dar e-mailul n-a plecat: '+e.message+' Încearcă din nou cu butonul ✉ E-mail.',6000));
@@ -1113,7 +1211,7 @@ document.addEventListener('click',async e=>{
     case 'inv':{
       const q=Math.max(1,Math.min(200,Math.floor(+$('iQty').value||1))),free=freeInv(ev),had=invites(ev).length;
       await busy(b,async()=>{
-        const r=await sb.rpc('vb_issue',{p_event:ev.id,p_cat:null,p_kind:'invitatie',p_qty:q,p_buyer:$('iFor').value.trim()||'Invitație',p_email:''});
+        const r=await sb.rpc('vb_issue',{p_event:ev.id,p_cat:($('iCat')&&$('iCat').value)||null,p_kind:'invitatie',p_qty:q,p_buyer:$('iFor').value.trim()||'Invitație',p_email:''});
         if(r.error)throw r.error;
         const made=(r.data||[]).map(norm);ev.tickets.push(...made);ev.next+=made.length;D.club.gen_next+=made.length;
         render();showTickets(ev,made);doPrint(ev,made);
@@ -1144,7 +1242,8 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('change',async e=>{
   if(e.target.id==='decM'){decM=e.target.value;render();return}
-  if(e.target.id==='sCat'){const ev=D&&D.events.find(x=>x.id===openEv);if(ev&&$('smap')){$('smap').innerHTML=stadiumSvg(evItems(ev),e.target.value);$('secInfo').innerHTML=secInfo(ev,e.target.value)}return}
+  if(e.target.id==='sCat'){const ev=D&&D.events.find(x=>x.id===openEv);if(ev&&$('smap')){$('smap').innerHTML=stadiumSvg(evItems(ev),e.target.value);$('secInfo').innerHTML=secInfo(ev,e.target.value);refreshSeatPanel(ev)}return}
+  if(['scMode','scRows','scPer','scSizes'].includes(e.target.id)){seatCfgDraw();return}
   if(e.target.closest&&e.target.closest('#secs')&&$('smapPrev')){const secs=readSecs($('secs'));$('smapPrev').innerHTML=stadiumSvg(secs.map((x,i)=>({id:'s'+i,name:x.name,side:x.side,qty:x.qty,left:x.qty})),null,{plain:true});return}
   if(e.target.id==='admM'){adm.month=e.target.value;adm.rows=null;adm.err='';render();return}
   if(e.target.id==='gFile'&&e.target.files[0]){

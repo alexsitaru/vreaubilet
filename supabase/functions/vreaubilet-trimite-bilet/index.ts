@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
   if (!u?.user) return json({ error: "Intră din nou în cont." }, 401);
   // biletele se văd doar dacă sunt ale clubului utilizatorului (reguli RLS)
   const { data: tickets, error } = await uc.from("vb_tickets")
-    .select("id,event_id,serie,nr,gen,cat_name,price,kind,demo,access_code").in("id", ids).order("nr");
+    .select("id,event_id,serie,nr,gen,cat_name,price,kind,demo,access_code,seat_sector,seat_row,seat_no").in("id", ids).order("nr");
   if (error) return json({ error: error.message }, 500);
   if (!tickets?.length || tickets.length !== ids.length) return json({ error: "Biletele nu au fost găsite." }, 404);
   if (tickets.some((t) => t.kind === "anulat")) return json({ error: "Un bilet anulat nu se trimite." }, 400);
@@ -56,6 +56,7 @@ Deno.serve(async (req) => {
     const name = t.kind === "invitatie" ? "Invitație" : t.cat_name;
     return `<tr><td style="padding:12px 0;border-bottom:1px solid #dfe7e1">
       <div style="font-size:18px;font-weight:bold;color:#14502e">${esc(name)}${t.kind === "invitatie" ? "" : ` · ${esc(lei(t.price))}`}</div>
+      ${t.seat_row ? `<div style="font-size:18px;font-weight:bold">${t.kind === "invitatie" && t.seat_sector ? esc(t.seat_sector) + " · " : ""}Rândul ${t.seat_row} · Locul ${t.seat_no}</div>` : ""}
       <div style="font-size:13px;color:#5b6b62">${t.demo ? "Bilet de test (DEMO – nevalabil)" : `Seria ${esc(t.serie)} nr. ${pad(t.nr, 6)} · Nr. general ${pad(t.gen, 7)}`}</div>
       <div style="margin:8px 0;font:bold 26px 'Courier New',monospace;letter-spacing:3px">${esc(t.access_code)}</div>
       <a href="${link}" style="display:inline-block;background:#f2c230;color:#12201a;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:bold">Deschide biletul (cod QR)</a>
