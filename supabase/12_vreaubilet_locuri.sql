@@ -101,7 +101,7 @@ begin
   end if;
   if sec_name is not null then
     create temp table if not exists _vb_free(r int, s int) on commit drop;
-    delete from _vb_free;
+    delete from _vb_free where true;  -- Supabase (safeupdate) refuză DELETE fără WHERE
     insert into _vb_free
       select l.r, l.s from vb_sector_seats(sec) l
       where not exists (select 1 from vb_tickets t where t.event_id = e.id and t.seat_sector = sec_name
